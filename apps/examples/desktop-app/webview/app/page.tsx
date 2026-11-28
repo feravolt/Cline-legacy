@@ -1600,6 +1600,7 @@ function ChatThreadPane({
 		approveToolApproval,
 		rejectToolApproval,
 		answerAskQuestion,
+		noteAskQuestionActivity,
 		restoreCheckpoint,
 		forkSession,
 		proceedWhileRunning,
@@ -3433,6 +3434,7 @@ function ChatThreadPane({
 						) : (
 							<ChatMessages
 								onAnswerAskQuestion={handleAnswerAskQuestion}
+								onAskQuestionActivity={noteAskQuestionActivity}
 								onApproveToolApproval={handleApproveToolApproval}
 								onRejectToolApproval={handleRejectToolApproval}
 								chatTransportState={chatTransportState}
