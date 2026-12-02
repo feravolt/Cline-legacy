@@ -25,6 +25,8 @@
 
 [0012](0012-preserve-ranked-freellm-order.patch) (`bc700a3`) сохраняет порядок моделей встроенного FreeLLM при выдаче каталога и добавляет регрессионный тест. Применяется после 0011.
 
+[0013](0013-refresh-codex-usage.patch) добавляет в `0.0.51-legacy.7` цветной индикатор общей квоты Codex рядом с кружком контекста, обновление после ответа и по таймеру, и время последней проверки. Применяется после 0012 командой `git apply`.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn

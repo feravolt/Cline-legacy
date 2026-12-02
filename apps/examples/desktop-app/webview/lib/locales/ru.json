@@ -1,5 +1,6 @@
 {
-  "Codex subscription limits": "Лимиты подписки Codex",
+  "Codex account quota": "Общая квота Codex",
+  "Refresh": "Обновить",
   "Loading subscription limits...": "Загрузка лимитов подписки…",
   "Could not load Codex subscription limits.": "Не удалось загрузить лимиты подписки Codex.",
   "No Codex limits reported for this account.": "Для этого аккаунта Codex не вернул лимиты.",
@@ -8,6 +9,8 @@
   "Primary window": "Основное окно",
   "Secondary window": "Дополнительное окно",
   "{percent}% remaining": "Осталось {percent}%",
+  "Additional limit": "Отдельный лимит",
+  "Last checked: {time}": "Проверено: {time}",
   "Resets {time}": "Сброс {time}",
 	"Hide terminal": "Скрыть терминал",
 	"Show terminal": "Показать терминал",

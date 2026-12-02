@@ -26,7 +26,7 @@ it("uses the signed-in account only against the ChatGPT usage endpoint", async (
 	);
 	vi.stubGlobal("fetch", request);
 	expect(await getCodexUsage()).toEqual({
-		limits: [{ windows: [{ usedPercent: 42 }] }],
+		limits: [{ kind: "subscription", windows: [{ usedPercent: 42 }] }],
 	});
 	expect(resolveProviderApiKey).toHaveBeenCalledWith({
 		providerId: "openai-codex",
@@ -34,6 +34,7 @@ it("uses the signed-in account only against the ChatGPT usage endpoint", async (
 	expect(request).toHaveBeenCalledTimes(1);
 	const [url, init] = request.mock.calls[0];
 	expect(url).toBe("https://chatgpt.com/backend-api/wham/usage");
+	expect(init.cache).toBe("no-store");
 	expect(init.redirect).toBe("error");
 	expect(init.headers.get("Authorization")).toBe(
 		"Bearer synthetic-access-token",
@@ -72,14 +73,24 @@ it("reads subscription and additional model limit windows", () => {
 		plan: "plus",
 		limits: [
 			{
+				kind: "subscription",
 				windows: [
 					{ usedPercent: 23.5, windowSeconds: 18000, resetsAt: 1795885200 },
 					{ usedPercent: 100, windowSeconds: 604800 },
 				],
 			},
-			{ label: "Extra model", windows: [{ usedPercent: 0 }] },
+			{ kind: "additional", label: "Extra model", windows: [{ usedPercent: 0 }] },
 		],
 	});
+});
+
+it("keeps an unlabeled additional limit separate when the subscription has no windows", () => {
+	expect(
+		parseCodexUsage({
+			rate_limit: null,
+			additional_rate_limits: [{ rate_limit: { primary_window: { used_percent: 1 } } }],
+		}).limits,
+	).toEqual([{ kind: "additional", windows: [{ usedPercent: 1 }] }]);
 });
 
 it("does not report missing or invalid limits as an unused quota", () => {

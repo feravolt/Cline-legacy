@@ -3474,6 +3474,7 @@ describe("ChatInputBar token ring", () => {
 	const renderTokenUsage = async (
 		summary: Parameters<typeof ChatInputBar>[0]["summary"],
 		modelContextWindow?: number,
+		provider = "cline",
 	) => {
 		await act(async () => {
 			root.render(
@@ -3514,7 +3515,7 @@ describe("ChatInputBar token ring", () => {
 						onSwitchGitBranch={vi.fn(async () => true)}
 						promptDraft={{ version: 0, value: "" }}
 						promptsInQueue={[]}
-						provider="cline"
+						provider={provider}
 						reasoningEffort="low"
 						status="idle"
 						summary={summary}
@@ -3526,6 +3527,22 @@ describe("ChatInputBar token ring", () => {
 		});
 		return container.querySelector<HTMLButtonElement>("#token-usage");
 	};
+
+	it("keeps context usage next to the independent Codex account quota", async () => {
+		vi.spyOn(desktopClient, "invoke").mockImplementation(async <T,>(command: string) =>
+			(command === "get_codex_usage"
+				? { limits: [{ kind: "subscription", windows: [{ usedPercent: 80 }] }] }
+				: []) as T,
+		);
+		const context = await renderTokenUsage(
+			{ toolCalls: 0, tokensIn: 1000, tokensOut: 500 },
+			2000,
+			"openai-codex",
+		);
+		expect(context?.getAttribute("aria-label")).toContain("75%");
+		const quota = container.querySelector("#codex-quota");
+		expect(quota?.getAttribute("aria-label")).toBe("Codex account quota: 20% remaining");
+	});
 
 	it("waits for token usage and model context metadata", async () => {
 		expect(

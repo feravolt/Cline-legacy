@@ -9,7 +9,11 @@ type UsageWindow = {
 };
 export type CodexUsage = {
 	plan?: string;
-	limits: { label?: string; windows: UsageWindow[] }[];
+	limits: {
+		kind: "subscription" | "additional";
+		label?: string;
+		windows: UsageWindow[];
+	}[];
 };
 
 function object(value: unknown): Record<string, unknown> {
@@ -48,7 +52,7 @@ export function parseCodexUsage(response: unknown): CodexUsage {
 	];
 	return {
 		plan: typeof data.plan_type === "string" ? data.plan_type : undefined,
-		limits: buckets.flatMap((bucket) => {
+		limits: buckets.flatMap<CodexUsage["limits"][number]>((bucket, index) => {
 			const limit = object(bucket.rate_limit);
 			const windows = [
 				...parseWindow(limit.primary_window),
@@ -58,7 +62,11 @@ export function parseCodexUsage(response: unknown): CodexUsage {
 				"limit_name" in bucket && typeof bucket.limit_name === "string"
 					? bucket.limit_name.slice(0, 100)
 					: undefined;
-			return windows.length ? [{ label, windows }] : [];
+			return windows.length
+				? [
+						{ kind: index === 0 ? "subscription" : "additional", label, windows },
+					]
+				: [];
 		}),
 	};
 }
@@ -77,6 +85,7 @@ export async function getCodexUsage(): Promise<CodexUsage | null> {
 	}
 	const response = await fetch("https://chatgpt.com/backend-api/wham/usage", {
 		headers,
+		cache: "no-store",
 		redirect: "error",
 		signal: AbortSignal.timeout(10_000),
 	});

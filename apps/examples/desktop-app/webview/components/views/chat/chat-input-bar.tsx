@@ -1816,7 +1816,7 @@ function ChatInputBarImpl({
 					{executionTarget === "local" &&
 						environmentId === LOCAL_WORKSPACE_ENVIRONMENT_ID &&
 						normalizeProviderId(provider) === "openai-codex" && (
-							<CodexUsagePanel ring />
+							<CodexUsagePanel ring isGenerating={isBusy} />
 						)}
 				</AgentComposerSettingsEnd>
 			</AgentComposerSettings>
