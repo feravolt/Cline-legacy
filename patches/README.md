@@ -21,6 +21,8 @@
 
 [0010](0010-codex-usage-ring-and-freellm-refresh.patch) (`101827a`) добавляет в `0.0.51-legacy.5` кружок остатка подписки Codex в чате с деталями по окнам, заменяет снятую с бесплатного доступа Beam 1.0, добавляет проверки квоты и сборку Cline на GitHub Actions с готовым Electron Legacy. Применяется после 0009.
 
+[0011](0011-rank-free-byok-models.patch) (`5e5e9b6`) добавляет номера 1–3 к именам моделей в `0.0.51-legacy.6` и проверку BYOK. Применяется после 0010 и слияния официального `main` (`fa6a345`).
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn
