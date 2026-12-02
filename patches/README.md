@@ -27,6 +27,8 @@
 
 [0013](0013-refresh-codex-usage.patch) добавляет в `0.0.51-legacy.7` цветной индикатор общей квоты Codex рядом с кружком контекста, обновление после ответа и по таймеру, и время последней проверки. Применяется после 0012 командой `git apply`.
 
+[0014](0014-windows-tray-and-question-timeout.patch) добавляет в `0.0.51-legacy.8` нативный трей Electron и переносит исправление тайм-аута вопроса из PR [cline/cline#15893](https://github.com/cline/cline/pull/15893). Применяется после 0013 командой `git apply`.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn

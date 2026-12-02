@@ -1,0 +1,770 @@
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+index 051d829..486ad5c 100644
+--- a/.github/workflows/legacy-windows.yml
++++ b/.github/workflows/legacy-windows.yml
+@@ -46,6 +46,12 @@ jobs:
+         working-directory: apps/examples/desktop-app
+         run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'keeps context usage next to the independent Codex account quota' --config vitest.config.ts
+       - run: bun -F '@cline/code' build:web
++      - name: Test ask-question activity and expiry
++        working-directory: apps/examples/desktop-app
++        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx --config vitest.config.ts
++      - name: Test composing an answer
++        working-directory: sdk/packages/ui
++        run: bunx vitest run tests/agent-ask-question.test.tsx
+       - name: Package Cline and its harness
+         shell: pwsh
+         run: |
+diff --git a/README.md b/README.md
+index e727c5c..8950e52 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,7 @@
+ 
+ [Релизы и установщик](https://github.com/feravolt/Cline-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Патчи](patches/README.md)
+ 
++- **Значок в трее** — крестик скрывает окно, щелчок по значку открывает его, а пункт «Выход / Quit» завершает Cline.
+ - **ChatGPT Subscription (Codex)** — вход через браузер. Цветной индикатор рядом с кружком контекста показывает остаток общей квоты аккаунта и обновляется автоматически. По нажатию видны окна квоты и время сброса.
+ - **FreeLLM** — ERNIE 5.5 Flash Preview (1), Nemotron 3.5 Super VL (2) и Nemotron 3 Ultra 550B A55B (3) через Kilo Gateway, в порядке Intelligence Index. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
+ - **Автокомпакт** — по умолчанию 90 000 токенов до компакта, лимит ввода 120 000, до 40 последних сообщений.
+diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
+index 4024a01..61cf49e 100644
+--- a/apps/examples/desktop-app/legacy/CHANGELOG.md
++++ b/apps/examples/desktop-app/legacy/CHANGELOG.md
+@@ -1,5 +1,10 @@
+ # Cline Legacy
+ 
++## 0.0.51-legacy.8
++
++- Вернули значок Cline в область уведомлений Windows. Крестик скрывает окно; щелчок по значку или повторный запуск открывает его снова. Для полного завершения выберите «Выход / Quit» в меню значка.
++- Перенесли исправление из PR `cline/cline#15893`: вопрос агента больше не исчезает по тайм-ауту, пока вы набираете ответ.
++
+ ## 0.0.51-legacy.7
+ 
+ - Рядом с прежним кружком контекста отображается отдельный цветной индикатор общей квоты аккаунта Codex. Квота обновляется после ответа и раз в минуту; в деталях показаны время проверки, время сброса и отдельные лимиты моделей.
+diff --git a/apps/examples/desktop-app/legacy/README.md b/apps/examples/desktop-app/legacy/README.md
+index 25ff51c..99b97bb 100644
+--- a/apps/examples/desktop-app/legacy/README.md
++++ b/apps/examples/desktop-app/legacy/README.md
+@@ -1,4 +1,4 @@
+-# Cline Legacy 0.0.51-legacy.7
++# Cline Legacy 0.0.51-legacy.8
+ 
+ Неофициальная сборка Cline Desktop для 64-битных Windows 7 SP1, 8 и 8.1. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, 2 ядра, SSE4.1). Интерфейс и SDK взяты из тега `desktop-v0.0.51`; также влиты последующие коммиты официального `main` до `fa6a345` включительно.
+ 
+@@ -6,7 +6,7 @@ NSIS устанавливает приложение для текущего п
+ 
+ Вместо Tauri и Bun используется [Electron Legacy 44.11.6](https://github.com/Alex313031/electron-legacy/releases/tag/v44.11.6) с Node.js 24.22.3. Интерфейс открывается из локальной сборки, управление идёт через WebSocket на loopback с проверкой origin и токена. Лимит дискового кэша Chromium — 32 МиБ. Пул ввода-вывода Node ограничен двумя потоками, WebSocket передаёт локальные сообщения без сжатия. В инсталляторе оставлены ресурсы Chromium для en-US и ru.
+ 
+-Доступны отдельный профиль, выбор папки и штатный локальный Hub. Встроенный терминал, нативный трей, автоматическое обновление и внешние SSH-помощники требуют дополнительной адаптации. Для генерации настройте модель в Cline.
++Доступны отдельный профиль, выбор папки и штатный локальный Hub. Крестик скрывает окно в область уведомлений. Щелчок по значку или повторный запуск возвращает окно, а пункт «Выход / Quit» закрывает Cline и останавливает фоновые процессы. Если значка не видно рядом с часами, проверьте скрытые значки под стрелкой `▲`. Встроенный терминал, автоматическое обновление и внешние SSH-помощники требуют дополнительной адаптации.
+ 
+ Русский интерфейс включён по умолчанию. В настройках можно переключиться на English. Автокомпакт включён по умолчанию, порог составляет 90 000 токенов, лимит ввода — 120 000, сохраняется до 40 последних сообщений с учётом бюджета модели. Полная история остаётся на диске.
+ 
+@@ -36,7 +36,7 @@ bun -F @cline/code build:web
+ bun apps/examples/desktop-app/legacy/package.mts C:\Build\ElectronLegacy C:\Build\NSIS\makensis.exe ..\dist
+ ```
+ 
+-Результат — `Cline_0.0.51-legacy.7_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
++Результат — `Cline_0.0.51-legacy.8_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
+ 
+ Для нативного Electron с профилем Penryn соберите x86-проверку SSE4.1 из `penryn-cpu-check.c`. Из x86 Native Tools Prompt выполните в этой папке:
+ 
+@@ -47,4 +47,4 @@ link /nologo /nodefaultlib /subsystem:windows,6.01 /entry:CheckCpu@0 /machine:x8
+ 
+ В вызове `package.mts` укажите путь к этому EXE четвёртым аргументом. Установщик выполнит проверку до распаковки приложения. Используйте этот аргумент для Electron, собранного с `cline_enable_penryn=true`. [Патчи и профиль Electron](../../../../patches/README.md)
+ 
+-После установки для проверки запуска выполните `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`. Каталог результата служит изолированным профилем проверки. Отчёт содержит язык интерфейса, версию, настройки автокомпакта, список моделей FreeLLM, состояние подключения к Hub и отметки времени запуска. `--profile-switch` дополнительно измеряет первый переход к настройкам.
++Для проверки запуска выполните `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`. Каталог результата служит изолированным профилем проверки. Отчёт содержит язык интерфейса, версию, настройки автокомпакта, список моделей FreeLLM, состояние подключения к Hub и отметки времени запуска. В интерактивном сеансе Windows добавьте `--tray-test` для проверки регистрации значка, скрытия и восстановления окна; `--profile-switch` отдельно измеряет первый переход к настройкам.
+diff --git a/apps/examples/desktop-app/legacy/main.cjs b/apps/examples/desktop-app/legacy/main.cjs
+index 27ea4b8..931438a 100644
+--- a/apps/examples/desktop-app/legacy/main.cjs
++++ b/apps/examples/desktop-app/legacy/main.cjs
+@@ -3,10 +3,14 @@ const {
+ 	BrowserWindow,
+ 	dialog,
+ 	ipcMain,
++	Menu,
++	nativeImage,
+ 	net,
+ 	protocol,
+ 	shell,
++	Tray,
+ } = require("electron");
++const assert = require("node:assert/strict");
+ const { fork } = require("node:child_process");
+ const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+ const { createServer } = require("node:net");
+@@ -18,6 +22,7 @@ const timings = {};
+ const origin = "cline://desktop";
+ const webRoot = join(__dirname, "web");
+ const runtimeRoot = join(__dirname, "runtime");
++const iconPath = join(__dirname, "icon.ico");
+ const stateRoot = join(app.getPath("appData"), "Cline Desktop Legacy");
+ const smokeFlag = process.argv.find((arg) => arg.startsWith("--smoke-test="));
+ const smokeOutput = smokeFlag?.slice("--smoke-test=".length);
+@@ -27,6 +32,7 @@ const serialSmoke = Boolean(
+ const profileSwitch = Boolean(
+ 	smokeOutput && process.argv.includes("--profile-switch"),
+ );
++const traySmoke = Boolean(smokeOutput && process.argv.includes("--tray-test"));
+ let backendEndpoint;
+ app.setPath(
+ 	"userData",
+@@ -48,9 +54,62 @@ protocol.registerSchemesAsPrivileged([
+ ]);
+ 
+ let window;
++let tray;
+ let backend;
+ let quitting = false;
+ 
++function showWindow() {
++	if (!window || window.isDestroyed() || quitting) return;
++	if (window.isMinimized()) window.restore();
++	window.show();
++	window.focus();
++}
++
++function setupTray() {
++	try {
++		const icon = nativeImage.createFromPath(iconPath);
++		if (icon.isEmpty()) throw new Error("Missing Cline tray icon");
++		tray = new Tray(icon);
++		tray.setToolTip("Cline Desktop Legacy");
++		tray.setContextMenu(
++			Menu.buildFromTemplate([
++				{ label: "Открыть Cline / Open", click: showWindow },
++				{ type: "separator" },
++				{ label: "Выход / Quit", click: () => app.quit() },
++			]),
++		);
++		tray.on("click", showWindow);
++	} catch (error) {
++		tray?.destroy();
++		tray = undefined;
++		console.warn("Could not create Cline tray:", error);
++	}
++}
++
++async function runTraySmokeTest() {
++	assert.ok(tray, "Tray was not created");
++	// A native tray handle alone does not prove that Explorer registered the icon.
++	const deadline = Date.now() + 5000;
++	let bounds = tray.getBounds();
++	while (!bounds.width && Date.now() < deadline) {
++		await new Promise((resolve) => setTimeout(resolve, 100));
++		bounds = tray.getBounds();
++	}
++	assert.ok(
++		bounds.width && bounds.height,
++		"Explorer did not register the tray icon",
++	);
++	assert.ok(window.isVisible(), "Smoke window did not open");
++	window.close();
++	assert.ok(
++		!window.isDestroyed() && !window.isVisible(),
++		"Close did not hide the window",
++	);
++	tray.emit("click");
++	assert.ok(window.isVisible(), "Tray activation did not restore the window");
++	return { bounds, hidesOnClose: true, restoresOnClick: true };
++}
++
+ function isAppUrl(rawUrl) {
+ 	try {
+ 		const url = new URL(rawUrl);
+@@ -348,10 +407,10 @@ async function start() {
+ 		height: 700,
+ 		minWidth: 640,
+ 		minHeight: 440,
+-		show: !smokeOutput,
++		show: !smokeOutput || traySmoke,
+ 		title: "Cline Desktop Legacy",
+ 		autoHideMenuBar: true,
+-		icon: join(__dirname, "icon.ico"),
++		icon: iconPath,
+ 		webPreferences: {
+ 			preload: join(__dirname, "preload.cjs"),
+ 			sandbox: true,
+@@ -361,6 +420,12 @@ async function start() {
+ 			offscreen: profileSwitch,
+ 		},
+ 	});
++	if (!smokeOutput || traySmoke) setupTray();
++	window.on("close", (event) => {
++		if (quitting || !tray || tray.isDestroyed()) return;
++		event.preventDefault();
++		window.hide();
++	});
+ 	window.webContents.on("will-navigate", (event, url) => {
+ 		if (!isAppUrl(url)) event.preventDefault();
+ 	});
+@@ -381,10 +446,17 @@ async function start() {
+ 		const switchTiming = profileSwitch
+ 			? await measureSettingsSwitch(window.webContents)
+ 			: undefined;
++		const trayResult = traySmoke ? await runTraySmokeTest() : undefined;
+ 		writeFileSync(
+ 			smokeOutput,
+ 			JSON.stringify(
+-				{ ...result, timings, switchTiming, versions: process.versions },
++				{
++					...result,
++					timings,
++					switchTiming,
++					tray: trayResult,
++					versions: process.versions,
++				},
+ 				null,
+ 				2,
+ 			),
+@@ -397,15 +469,12 @@ if (!app.requestSingleInstanceLock()) {
+ 	app.quit();
+ } else {
+ 	mkdirSync(app.getPath("userData"), { recursive: true });
+-	app.on("second-instance", () => {
+-		if (!window) return;
+-		if (window.isMinimized()) window.restore();
+-		window.focus();
+-	});
++	app.on("second-instance", showWindow);
+ 	app.on("before-quit", (event) => {
+-		if (quitting || !backend?.connected) return;
+-		event.preventDefault();
++		if (quitting) return;
+ 		quitting = true;
++		if (!backend?.connected) return;
++		event.preventDefault();
+ 		const grace = setTimeout(() => {
+ 			backend.kill();
+ 			app.quit();
+@@ -416,6 +485,7 @@ if (!app.requestSingleInstanceLock()) {
+ 		});
+ 		backend.disconnect();
+ 	});
++	app.on("will-quit", () => tray?.destroy());
+ 	app.on("window-all-closed", () => app.quit());
+ 	app
+ 		.whenReady()
+diff --git a/apps/examples/desktop-app/legacy/package.json b/apps/examples/desktop-app/legacy/package.json
+index 6cbe31d..85a75eb 100644
+--- a/apps/examples/desktop-app/legacy/package.json
++++ b/apps/examples/desktop-app/legacy/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "cline-desktop-legacy",
+-	"version": "0.0.51-legacy.7",
++	"version": "0.0.51-legacy.8",
+ 	"private": true,
+ 	"main": "main.cjs"
+ }
+diff --git a/apps/examples/desktop-app/sidecar/commands.ts b/apps/examples/desktop-app/sidecar/commands.ts
+index ac05cf4..6a8beee 100644
+--- a/apps/examples/desktop-app/sidecar/commands.ts
++++ b/apps/examples/desktop-app/sidecar/commands.ts
+@@ -124,6 +124,7 @@ import {
+ 	getEnvironmentContext,
+ 	getEnvironmentContexts,
+ 	getRuntimeBinding,
++	noteSidecarAskQuestionActivity,
+ 	resolveSidecarAskQuestion,
+ 	sendEventToClient,
+ } from "./context";
+@@ -2515,6 +2516,14 @@ export async function handleCommand(
+ 		broadcastEvent(ctx, "ask_question_answered", { requestId });
+ 		return true;
+ 	}
++	if (command === "note_ask_question_activity") {
++		const requestId = String(args?.requestId ?? "").trim();
++		if (!requestId) {
++			throw new Error("requestId is required");
++		}
++		// Typing must not fail the composer when the prompt already closed.
++		return noteSidecarAskQuestionActivity(ctx, requestId);
++	}
+ 
+ 	// ── Session discovery ─────────────────────────────────────────────
+ 	if (command === "list_chat_sessions") {
+diff --git a/apps/examples/desktop-app/sidecar/context.test.ts b/apps/examples/desktop-app/sidecar/context.test.ts
+index bfc7e9d..6c65e19 100644
+--- a/apps/examples/desktop-app/sidecar/context.test.ts
++++ b/apps/examples/desktop-app/sidecar/context.test.ts
+@@ -1242,6 +1242,117 @@ describe("Code sidecar runtime capabilities", () => {
+ 		).toBe(false);
+ 	});
+ 
++	it("restarts the ask question timeout while the user is composing", async () => {
++		vi.useFakeTimers();
++		try {
++			const {
++				ASK_QUESTION_TIMEOUT_MS,
++				createSidecarContext,
++				requestSidecarAskQuestion,
++			} = await import("./context");
++			const { handleCommand } = await import("./commands");
++			expect(ASK_QUESTION_TIMEOUT_MS).toBe(5 * 60_000);
++
++			const ctx = createSidecarContext("/workspace/project");
++			ctx.wsClients.add({ send: vi.fn() });
++			const toolContext = {
++				sessionId: "session-1",
++				agentId: "agent-1",
++				conversationId: "conversation-1",
++				iteration: 1,
++			};
++			const settled = <T>(promise: Promise<T>) => {
++				let done = false;
++				const result = promise.then(
++					(value) => {
++						done = true;
++						return { status: "resolved" as const, value };
++					},
++					(error: unknown) => {
++						done = true;
++						return { status: "rejected" as const, error };
++					},
++				);
++				return {
++					result,
++					isSettled: () => done,
++				};
++			};
++
++			const idle = settled(
++				requestSidecarAskQuestion(ctx, "Idle?", ["A", "B"], toolContext),
++			);
++			await vi.advanceTimersByTimeAsync(ASK_QUESTION_TIMEOUT_MS - 1);
++			expect(idle.isSettled()).toBe(false);
++			expect(ctx.pendingQuestions.size).toBe(1);
++			await vi.advanceTimersByTimeAsync(1);
++			const idleOutcome = await idle.result;
++			expect(idleOutcome.status).toBe("rejected");
++			if (idleOutcome.status === "rejected") {
++				expect(idleOutcome.error).toBeInstanceOf(Error);
++				expect((idleOutcome.error as Error).message).toContain(
++					`timed out after ${ASK_QUESTION_TIMEOUT_MS}ms`,
++				);
++			}
++			expect(readEvents(ctx)).toContainEqual(
++				expect.objectContaining({
++					event: expect.objectContaining({
++						name: "ask_question_cancelled",
++						payload: expect.objectContaining({ reason: "timeout" }),
++					}),
++				}),
++			);
++
++			const active = settled(
++				requestSidecarAskQuestion(ctx, "Active?", ["A", "B"], toolContext),
++			);
++			await vi.advanceTimersByTimeAsync(ASK_QUESTION_TIMEOUT_MS - 1_000);
++			const requestId = [...ctx.pendingQuestions.keys()][0] ?? "";
++			expect(requestId).not.toBe("");
++			expect(
++				await handleCommand(ctx, "note_ask_question_activity", {
++					environmentId: "local",
++					requestId,
++				}),
++			).toBe(true);
++			await vi.advanceTimersByTimeAsync(ASK_QUESTION_TIMEOUT_MS - 1);
++			expect(active.isSettled()).toBe(false);
++			expect(ctx.pendingQuestions.has(requestId)).toBe(true);
++			expect(
++				readEvents(ctx).filter(
++					(item) =>
++						item.event.name === "ask_question_cancelled" &&
++						item.event.payload.requestId === requestId,
++				),
++			).toEqual([]);
++
++			expect(
++				await handleCommand(ctx, "respond_ask_question", {
++					requestId,
++					answer: "A",
++				}),
++			).toBe(true);
++			await expect(active.result).resolves.toEqual({
++				status: "resolved",
++				value: "A",
++			});
++			await vi.advanceTimersByTimeAsync(ASK_QUESTION_TIMEOUT_MS);
++			expect(ctx.pendingQuestions.size).toBe(0);
++			expect(active.isSettled()).toBe(true);
++
++			expect(
++				await handleCommand(ctx, "note_ask_question_activity", {
++					requestId: "missing",
++				}),
++			).toBe(false);
++			await expect(
++				handleCommand(ctx, "note_ask_question_activity", {}),
++			).rejects.toThrow("requestId is required");
++		} finally {
++			vi.useRealTimers();
++		}
++	});
++
+ 	it("resolves approval through websocket state", async () => {
+ 		const { createSidecarContext, initializeSessionManager } = await import(
+ 			"./context"
+diff --git a/apps/examples/desktop-app/sidecar/context.ts b/apps/examples/desktop-app/sidecar/context.ts
+index ddbcc6b..1181c78 100644
+--- a/apps/examples/desktop-app/sidecar/context.ts
++++ b/apps/examples/desktop-app/sidecar/context.ts
+@@ -43,7 +43,9 @@ import type {
+ } from "./types";
+ import { LOCAL_ENVIRONMENT_ID } from "./types";
+ 
+-const ASK_QUESTION_TIMEOUT_MS = 5 * 60_000;
++// Idle prompts still expire. Composing an answer restarts this window so a
++// slow reply is not discarded while the user is typing.
++export const ASK_QUESTION_TIMEOUT_MS = 5 * 60_000;
+ const hubClientInitialization = new WeakMap<
+ 	SidecarContext,
+ 	Promise<NodeHubClient>
+@@ -782,18 +784,6 @@ export function requestSidecarAskQuestion(
+ 
+ 	return new Promise<string>((resolve, reject) => {
+ 		const requestId = randomUUID();
+-		const timeoutId = setTimeout(() => {
+-			ctx.pendingQuestions.delete(requestId);
+-			reject(
+-				new Error(
+-					`Ask question request timed out after ${ASK_QUESTION_TIMEOUT_MS}ms`,
+-				),
+-			);
+-			sendEvent(ctx, "ask_question_cancelled", {
+-				requestId,
+-				reason: "timeout",
+-			});
+-		}, ASK_QUESTION_TIMEOUT_MS);
+ 		const pending: PendingAskQuestion = {
+ 			item: {
+ 				requestId,
+@@ -805,13 +795,51 @@ export function requestSidecarAskQuestion(
+ 			},
+ 			resolve,
+ 			reject,
+-			timeoutId,
+ 		};
+ 		ctx.pendingQuestions.set(requestId, pending);
++		pending.timeoutId = armAskQuestionTimeout(ctx, requestId);
+ 		sendEvent(ctx, "ask_question_requested", pending.item);
+ 	});
+ }
+ 
++function armAskQuestionTimeout(
++	ctx: SidecarContext,
++	requestId: string,
++): ReturnType<typeof setTimeout> {
++	const timeoutId = setTimeout(() => {
++		const pending = ctx.pendingQuestions.get(requestId);
++		// A reset replaces this timer. Ignore a stale callback if it still fires.
++		if (!pending || pending.timeoutId !== timeoutId) return;
++		ctx.pendingQuestions.delete(requestId);
++		pending.timeoutId = undefined;
++		pending.reject(
++			new Error(
++				`Ask question request timed out after ${ASK_QUESTION_TIMEOUT_MS}ms`,
++			),
++		);
++		sendEvent(ctx, "ask_question_cancelled", {
++			requestId,
++			reason: "timeout",
++		});
++	}, ASK_QUESTION_TIMEOUT_MS);
++	return timeoutId;
++}
++
++/**
++ * Restarts the idle timeout for a pending question. Returns false when the
++ * request is already gone, so a late keystroke is not an error.
++ */
++export function noteSidecarAskQuestionActivity(
++	ctx: SidecarContext,
++	requestId: string,
++): boolean {
++	const pending = ctx.pendingQuestions.get(requestId);
++	if (!pending) return false;
++	if (pending.timeoutId) clearTimeout(pending.timeoutId);
++	pending.timeoutId = armAskQuestionTimeout(ctx, requestId);
++	return true;
++}
++
+ export function resolveSidecarAskQuestion(
+ 	ctx: SidecarContext,
+ 	requestId: string,
+diff --git a/apps/examples/desktop-app/webview/app/page.tsx b/apps/examples/desktop-app/webview/app/page.tsx
+index abf3c4a..f73c96f 100644
+--- a/apps/examples/desktop-app/webview/app/page.tsx
++++ b/apps/examples/desktop-app/webview/app/page.tsx
+@@ -1600,6 +1600,7 @@ function ChatThreadPane({
+ 		approveToolApproval,
+ 		rejectToolApproval,
+ 		answerAskQuestion,
++		noteAskQuestionActivity,
+ 		restoreCheckpoint,
+ 		forkSession,
+ 		proceedWhileRunning,
+@@ -3433,6 +3434,7 @@ function ChatThreadPane({
+ 						) : (
+ 							<ChatMessages
+ 								onAnswerAskQuestion={handleAnswerAskQuestion}
++								onAskQuestionActivity={noteAskQuestionActivity}
+ 								onApproveToolApproval={handleApproveToolApproval}
+ 								onRejectToolApproval={handleRejectToolApproval}
+ 								chatTransportState={chatTransportState}
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
+index 445a671..2bdab44 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
+@@ -1511,6 +1511,51 @@ describe("ChatMessages follow-up questions", () => {
+ 
+ 		expect(onAnswerAskQuestion).toHaveBeenCalledWith("request-1", "Continue");
+ 	});
++
++	it("reports a typed draft before the answer is submitted", async () => {
++		const onAnswerAskQuestion = vi.fn();
++		const onAskQuestionActivity = vi.fn();
++		await renderMessages(
++			[
++				{
++					content: "Help me choose",
++					createdAt: 1,
++					id: "user-1",
++					role: "user",
++					sessionId: "session-1",
++				},
++			],
++			{
++				onAnswerAskQuestion,
++				onAskQuestionActivity,
++				pendingAskQuestions: [
++					{
++						createdAt: "2026-07-31T00:00:00.000Z",
++						options: ["Continue", "Stop"],
++						question: "Continue this task?",
++						requestId: "request-1",
++						sessionId: "session-1",
++					},
++				],
++			},
++		);
++
++		const input = container.querySelector<HTMLInputElement>(
++			".cline-ui-agent-ask-question__custom",
++		);
++		await act(async () => {
++			if (!input) return;
++			const setValue = Object.getOwnPropertyDescriptor(
++				HTMLInputElement.prototype,
++				"value",
++			)?.set;
++			setValue?.call(input, "Still writing");
++			input.dispatchEvent(new Event("input", { bubbles: true }));
++		});
++
++		expect(onAskQuestionActivity).toHaveBeenCalledWith("request-1");
++		expect(onAnswerAskQuestion).not.toHaveBeenCalled();
++	});
+ });
+ 
+ describe("ChatMessages image attachments", () => {
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
+index a573501..d379b63 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
+@@ -79,6 +79,8 @@ type ChatMessagesProps = {
+ 		requestId: string,
+ 		answer: string,
+ 	) => void | Promise<void>;
++	/** Called while the user is still typing or selecting an answer. */
++	onAskQuestionActivity?: (requestId: string) => void;
+ 	onRestoreCheckpoint?: (runCount: number) => void | Promise<void>;
+ 	onEditMessage?: (
+ 		messageId: string,
+@@ -131,6 +133,7 @@ function ChatMessagesImpl({
+ 	onApproveToolApproval,
+ 	onRejectToolApproval,
+ 	onAnswerAskQuestion,
++	onAskQuestionActivity,
+ 	onRestoreCheckpoint,
+ 	onEditMessage,
+ 	onForkSession,
+@@ -815,6 +818,7 @@ function ChatMessagesImpl({
+ 											errors={askQuestionErrors}
+ 											items={askQuestionItems}
+ 											onAnswer={handleAskQuestionAnswer}
++											onCompose={onAskQuestionActivity}
+ 											pendingAnswers={askQuestionActions}
+ 										/>
+ 									</MessageScrollerItem>
+diff --git a/apps/examples/desktop-app/webview/hooks/use-chat-session.test.tsx b/apps/examples/desktop-app/webview/hooks/use-chat-session.test.tsx
+index 1bd5cad..91fdc6e 100644
+--- a/apps/examples/desktop-app/webview/hooks/use-chat-session.test.tsx
++++ b/apps/examples/desktop-app/webview/hooks/use-chat-session.test.tsx
+@@ -4976,6 +4976,17 @@ describe("useChatSession", () => {
+ 		});
+ 	});
+ 
++	it("tells the sidecar when an ask question answer is being composed", async () => {
++		await act(async () => {
++			current.noteAskQuestionActivity("question-1");
++		});
++
++		expect(invokeMock).toHaveBeenCalledWith("note_ask_question_activity", {
++			environmentId: "local",
++			requestId: "question-1",
++		});
++	});
++
+ 	it("resets to the remembered provider/model after viewing a historical session", async () => {
+ 		window.localStorage.setItem(
+ 			MODEL_SELECTION_STORAGE_KEY,
+diff --git a/apps/examples/desktop-app/webview/hooks/use-chat-session.ts b/apps/examples/desktop-app/webview/hooks/use-chat-session.ts
+index 5018faf..e034bbe 100644
+--- a/apps/examples/desktop-app/webview/hooks/use-chat-session.ts
++++ b/apps/examples/desktop-app/webview/hooks/use-chat-session.ts
+@@ -3782,6 +3782,19 @@ export function useChatSession(environmentId: string) {
+ 		[environmentId],
+ 	);
+ 
++	const noteAskQuestionActivity = useCallback(
++		(requestId: string) => {
++			// A missed ping only shortens the idle window. Don't surface it.
++			void desktopClient
++				.invoke("note_ask_question_activity", {
++					environmentId,
++					requestId,
++				})
++				.catch(() => {});
++		},
++		[environmentId],
++	);
++
+ 	const restoreCheckpoint = useCallback(
+ 		async (checkpointRunCount: number) => {
+ 			const activeSessionId = activeSessionIdRef.current;
+@@ -4449,6 +4462,7 @@ export function useChatSession(environmentId: string) {
+ 		approveToolApproval,
+ 		rejectToolApproval,
+ 		answerAskQuestion,
++		noteAskQuestionActivity,
+ 		restoreCheckpoint,
+ 		forkSession,
+ 		proceedWhileRunning,
+diff --git a/sdk/packages/ui/components/agent-ask-question.tsx b/sdk/packages/ui/components/agent-ask-question.tsx
+index 198b9ac..4e437f0 100644
+--- a/sdk/packages/ui/components/agent-ask-question.tsx
++++ b/sdk/packages/ui/components/agent-ask-question.tsx
+@@ -23,6 +23,8 @@ export interface AgentAskQuestionProps {
+ 	items: readonly AgentAskQuestionItem[];
+ 	onAnswer: (id: string, answer: string) => void;
+ 	onAnswers?: (id: string, answers: readonly string[]) => void;
++	/** Fired while the user is editing an answer, before they submit it. */
++	onCompose?: (id: string) => void;
+ 	pendingAnswers?: Readonly<
+ 		Record<string, string | readonly string[] | undefined>
+ 	>;
+@@ -58,6 +60,7 @@ export function AgentAskQuestion({
+ 	items,
+ 	onAnswer,
+ 	onAnswers,
++	onCompose,
+ 	pendingAnswers = {},
+ }: AgentAskQuestionProps) {
+ 	const t = useTranslation();
+@@ -101,6 +104,7 @@ export function AgentAskQuestion({
+ 						onAnswer(item.id, option);
+ 						return;
+ 					}
++					onCompose?.(item.id);
+ 					setSelections((current) => {
+ 						const currentSelection = current[item.id] ?? [];
+ 						const nextSelection = currentSelection.includes(option)
+@@ -239,6 +243,7 @@ export function AgentAskQuestion({
+ 												...current,
+ 												[item.id]: value,
+ 											}));
++											onCompose?.(item.id);
+ 										}}
+ 										onKeyDown={(event) => {
+ 											if (event.key === "Enter" && !event.shiftKey) {
+diff --git a/sdk/packages/ui/tests/agent-ask-question.test.tsx b/sdk/packages/ui/tests/agent-ask-question.test.tsx
+index 18c6758..a6e9059 100644
+--- a/sdk/packages/ui/tests/agent-ask-question.test.tsx
++++ b/sdk/packages/ui/tests/agent-ask-question.test.tsx
+@@ -109,6 +109,72 @@ describe("AgentAskQuestion", () => {
+ 		);
+ 	});
+ 
++	it("reports custom answer edits while the user is still typing", async () => {
++		const onAnswer = vi.fn();
++		const onCompose = vi.fn();
++		await act(async () =>
++			root.render(
++				<AgentAskQuestion
++					items={[
++						{
++							id: "request-1",
++							options: ["Continue", "Stop"],
++							question: "Continue this task?",
++						},
++					]}
++					onAnswer={onAnswer}
++					onCompose={onCompose}
++				/>,
++			),
++		);
++
++		const input = container.querySelector<HTMLInputElement>(
++			".cline-ui-agent-ask-question__custom",
++		);
++		await act(async () => {
++			if (!input) return;
++			const setValue = Object.getOwnPropertyDescriptor(
++				HTMLInputElement.prototype,
++				"value",
++			)?.set;
++			setValue?.call(input, "Still writing");
++			input.dispatchEvent(new Event("input", { bubbles: true }));
++		});
++
++		expect(onCompose).toHaveBeenCalledWith("request-1");
++		expect(onAnswer).not.toHaveBeenCalled();
++	});
++
++	it("reports multiple-choice selection changes before submit", async () => {
++		const onCompose = vi.fn();
++		const onAnswers = vi.fn();
++		await act(async () =>
++			root.render(
++				<AgentAskQuestion
++					items={[
++						{
++							id: "request-1",
++							multiple: true,
++							options: ["First", "Second"],
++							question: "Choose",
++						},
++					]}
++					onAnswer={() => {}}
++					onAnswers={onAnswers}
++					onCompose={onCompose}
++				/>,
++			),
++		);
++
++		const option = [...container.querySelectorAll("button")].find((button) =>
++			button.textContent?.includes("First"),
++		);
++		await act(async () => option?.click());
++
++		expect(onCompose).toHaveBeenCalledWith("request-1");
++		expect(onAnswers).not.toHaveBeenCalled();
++	});
++
+ 	it("hides the custom answer field for multiple-choice items", async () => {
+ 		await act(async () =>
+ 			root.render(

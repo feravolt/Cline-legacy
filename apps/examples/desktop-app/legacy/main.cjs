@@ -3,10 +3,14 @@ const {
 	BrowserWindow,
 	dialog,
 	ipcMain,
+	Menu,
+	nativeImage,
 	net,
 	protocol,
 	shell,
+	Tray,
 } = require("electron");
+const assert = require("node:assert/strict");
 const { fork } = require("node:child_process");
 const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
 const { createServer } = require("node:net");
@@ -18,6 +22,7 @@ const timings = {};
 const origin = "cline://desktop";
 const webRoot = join(__dirname, "web");
 const runtimeRoot = join(__dirname, "runtime");
+const iconPath = join(__dirname, "icon.ico");
 const stateRoot = join(app.getPath("appData"), "Cline Desktop Legacy");
 const smokeFlag = process.argv.find((arg) => arg.startsWith("--smoke-test="));
 const smokeOutput = smokeFlag?.slice("--smoke-test=".length);
@@ -27,6 +32,7 @@ const serialSmoke = Boolean(
 const profileSwitch = Boolean(
 	smokeOutput && process.argv.includes("--profile-switch"),
 );
+const traySmoke = Boolean(smokeOutput && process.argv.includes("--tray-test"));
 let backendEndpoint;
 app.setPath(
 	"userData",
@@ -48,8 +54,61 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let window;
+let tray;
 let backend;
 let quitting = false;
+
+function showWindow() {
+	if (!window || window.isDestroyed() || quitting) return;
+	if (window.isMinimized()) window.restore();
+	window.show();
+	window.focus();
+}
+
+function setupTray() {
+	try {
+		const icon = nativeImage.createFromPath(iconPath);
+		if (icon.isEmpty()) throw new Error("Missing Cline tray icon");
+		tray = new Tray(icon);
+		tray.setToolTip("Cline Desktop Legacy");
+		tray.setContextMenu(
+			Menu.buildFromTemplate([
+				{ label: "Открыть Cline / Open", click: showWindow },
+				{ type: "separator" },
+				{ label: "Выход / Quit", click: () => app.quit() },
+			]),
+		);
+		tray.on("click", showWindow);
+	} catch (error) {
+		tray?.destroy();
+		tray = undefined;
+		console.warn("Could not create Cline tray:", error);
+	}
+}
+
+async function runTraySmokeTest() {
+	assert.ok(tray, "Tray was not created");
+	// A native tray handle alone does not prove that Explorer registered the icon.
+	const deadline = Date.now() + 5000;
+	let bounds = tray.getBounds();
+	while (!bounds.width && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		bounds = tray.getBounds();
+	}
+	assert.ok(
+		bounds.width && bounds.height,
+		"Explorer did not register the tray icon",
+	);
+	assert.ok(window.isVisible(), "Smoke window did not open");
+	window.close();
+	assert.ok(
+		!window.isDestroyed() && !window.isVisible(),
+		"Close did not hide the window",
+	);
+	tray.emit("click");
+	assert.ok(window.isVisible(), "Tray activation did not restore the window");
+	return { bounds, hidesOnClose: true, restoresOnClick: true };
+}
 
 function isAppUrl(rawUrl) {
 	try {
@@ -348,10 +407,10 @@ async function start() {
 		height: 700,
 		minWidth: 640,
 		minHeight: 440,
-		show: !smokeOutput,
+		show: !smokeOutput || traySmoke,
 		title: "Cline Desktop Legacy",
 		autoHideMenuBar: true,
-		icon: join(__dirname, "icon.ico"),
+		icon: iconPath,
 		webPreferences: {
 			preload: join(__dirname, "preload.cjs"),
 			sandbox: true,
@@ -360,6 +419,12 @@ async function start() {
 			backgroundThrottling: !profileSwitch,
 			offscreen: profileSwitch,
 		},
+	});
+	if (!smokeOutput || traySmoke) setupTray();
+	window.on("close", (event) => {
+		if (quitting || !tray || tray.isDestroyed()) return;
+		event.preventDefault();
+		window.hide();
 	});
 	window.webContents.on("will-navigate", (event, url) => {
 		if (!isAppUrl(url)) event.preventDefault();
@@ -381,10 +446,17 @@ async function start() {
 		const switchTiming = profileSwitch
 			? await measureSettingsSwitch(window.webContents)
 			: undefined;
+		const trayResult = traySmoke ? await runTraySmokeTest() : undefined;
 		writeFileSync(
 			smokeOutput,
 			JSON.stringify(
-				{ ...result, timings, switchTiming, versions: process.versions },
+				{
+					...result,
+					timings,
+					switchTiming,
+					tray: trayResult,
+					versions: process.versions,
+				},
 				null,
 				2,
 			),
@@ -397,15 +469,12 @@ if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
 	mkdirSync(app.getPath("userData"), { recursive: true });
-	app.on("second-instance", () => {
-		if (!window) return;
-		if (window.isMinimized()) window.restore();
-		window.focus();
-	});
+	app.on("second-instance", showWindow);
 	app.on("before-quit", (event) => {
-		if (quitting || !backend?.connected) return;
-		event.preventDefault();
+		if (quitting) return;
 		quitting = true;
+		if (!backend?.connected) return;
+		event.preventDefault();
 		const grace = setTimeout(() => {
 			backend.kill();
 			app.quit();
@@ -416,6 +485,7 @@ if (!app.requestSingleInstanceLock()) {
 		});
 		backend.disconnect();
 	});
+	app.on("will-quit", () => tray?.destroy());
 	app.on("window-all-closed", () => app.quit());
 	app
 		.whenReady()
