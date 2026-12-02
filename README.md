@@ -5,7 +5,7 @@
 [Релизы и установщик](https://github.com/feravolt/Cline-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Патчи](patches/README.md)
 
 - **ChatGPT Subscription (Codex)** — вход через браузер. Кружок рядом с полем ввода показывает наименьший остаток квоты; по нажатию видны все окна и время сброса. Доступ зависит от плана ChatGPT.
-- **FreeLLM** — ERNIE 5.5 Flash Preview, Nemotron 3.5 Super VL и Nemotron 3 Ultra через Kilo Gateway. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
+- **FreeLLM** — ERNIE 5.5 Flash Preview (1), Nemotron 3.5 Super VL (2) и Nemotron 3 Ultra 550B A55B (3) через Kilo Gateway, в порядке Intelligence Index. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
 - **Автокомпакт** — по умолчанию 90 000 токенов до компакта, лимит ввода 120 000, до 40 последних сообщений.
 - **Команды агента** — Windows PowerShell по умолчанию, CMD через `CLINE_LEGACY_SHELL=cmd`.
 - **Установка** для текущего пользователя, с опциональным ярлыком на рабочем столе. Профиль — `%APPDATA%\Cline Desktop Legacy`.

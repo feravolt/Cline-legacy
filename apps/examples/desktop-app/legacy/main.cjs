@@ -275,6 +275,7 @@ async function runSmokeTest() {
 					codexSignedOut: replies.get("codexUsage") === null,
 					models: replies.get("models")?.models?.map(model => model.id),
 					byokFreeModels: freeProvider?.modelList?.map((model) => model.id) ?? [],
+					byokFreeModelNames: freeProvider?.modelList?.map((model) => model.name) ?? [],
 				});
 			}
 		};

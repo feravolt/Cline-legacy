@@ -207,9 +207,9 @@ describe("ProviderListContent", () => {
 							name: "FreeLLM",
 							models: 3,
 							modelList: [
-								{ id: "ernie", name: "ERNIE 5.5 Flash Preview" },
-								{ id: "beam", name: "Beam 1.0" },
-								{ id: "nemotron", name: "Nemotron 3.5 Super VL" },
+								{ id: "ernie", name: "ERNIE 5.5 Flash Preview (1)" },
+								{ id: "super", name: "Nemotron 3.5 Super VL (2)" },
+								{ id: "ultra", name: "Nemotron 3 Ultra 550B A55B (3)" },
 							],
 						},
 					]}
@@ -223,7 +223,7 @@ describe("ProviderListContent", () => {
 		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.textContent).toContain(
-			"ERNIE 5.5 Flash Preview · Beam 1.0 · Nemotron 3.5 Super VL",
+			"ERNIE 5.5 Flash Preview (1) · Nemotron 3.5 Super VL (2) · Nemotron 3 Ultra 550B A55B (3)",
 		);
 		expect(rows[0]?.textContent).toContain("No API key required");
 		await act(async () => rows[0]?.click());

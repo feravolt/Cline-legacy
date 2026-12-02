@@ -1,9 +1,9 @@
 This is the **Cline** monorepo. Toolchain is **Bun 1.4.2** (package manager + task runner) with **Node >=22** as the runtime. Do not use npm/yarn/pnpm.
 
 ## Cline Legacy (Windows)
-- Base: official Cline `desktop-v0.0.51`; target: Windows 7 SP1–8.1 x64, including Penryn (P9700, no AVX). This is the only agent-instructions file for the fork.
+- Base: official Cline `desktop-v0.0.51` plus upstream `main` through `fa6a345`; target: Windows 7 SP1–8.1 x64, including Penryn (P9700, no AVX). This is the only agent-instructions file for the fork.
 - Keep the numbered source patches and their descriptions in `patches/`. Do not rebuild Chromium/Electron Legacy: use the published, SHA-256-pinned x64 runtime. Build only Cline's SDK, UI, sidecar/Hub and NSIS installer.
-- Build on modern Windows with `.github/workflows/legacy-windows.yml` or the commands in `apps/examples/desktop-app/legacy/README.md`. Test quota UI and parsing with `bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx sidecar/codex-usage.test.ts` from `apps/examples/desktop-app` after `bun run build:sdk`.
+- Build on modern Windows using `.github/workflows/legacy-windows.yml` or the Legacy README. Run the workflow's quota and BYOK tests from `apps/examples/desktop-app` after `bun run build:sdk`. Publish verified Windows assets and SHA-256 as regular releases, not prereleases.
 - Validate on the target with `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`; this uses a separate profile. For actual Codex quota and generation, sign in from Providers and verify the chat ring with the user's account; never bundle or log credentials. FreeLLM availability changes and is subject to gateway limits.
 
 Don't add `.changeset/` files or other per-PR changelog entries; changesets aren't used here. Release notes are written into the relevant `CHANGELOG.md` at release time.
