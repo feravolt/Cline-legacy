@@ -23,6 +23,8 @@
 
 [0011](0011-rank-free-byok-models.patch) (`5e5e9b6`) добавляет номера 1–3 к именам моделей в `0.0.51-legacy.6` и проверку BYOK. Применяется после 0010 и слияния официального `main` (`fa6a345`).
 
+[0012](0012-preserve-ranked-freellm-order.patch) (`bc700a3`) сохраняет порядок моделей встроенного FreeLLM при выдаче каталога и добавляет регрессионный тест. Применяется после 0011.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn

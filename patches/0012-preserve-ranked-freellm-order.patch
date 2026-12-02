@@ -1,0 +1,99 @@
+From bc700a3896569919562f8b49458a0c98a86f832e Mon Sep 17 00:00:00 2001
+From: FeraVolt <2546305+feravolt@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 10:28:27 +0600
+Subject: [PATCH] Preserve the ranked catalog order for managed FreeLLM
+
+---
+ .github/workflows/legacy-windows.yml           |  3 +++
+ .../providers/local-provider-service.test.ts   |  9 ++++-----
+ .../providers/local-provider-service.ts        | 18 +++++++++++++-----
+ 3 files changed, 20 insertions(+), 10 deletions(-)
+
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+index 6fd810b..7d40061 100644
+--- a/.github/workflows/legacy-windows.yml
++++ b/.github/workflows/legacy-windows.yml
+@@ -36,6 +36,9 @@ jobs:
+           Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
+       - run: bun install --frozen-lockfile
+       - run: bun run build:sdk
++      - name: Test the managed FreeLLM catalog
++        working-directory: sdk/packages/core
++        run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
+       - name: Test Codex quota and provider catalog
+         working-directory: apps/examples/desktop-app
+         run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx webview/components/views/settings/provider-list-view.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts
+diff --git a/sdk/packages/core/src/services/providers/local-provider-service.test.ts b/sdk/packages/core/src/services/providers/local-provider-service.test.ts
+index f01a080..b9cc38a 100644
+--- a/sdk/packages/core/src/services/providers/local-provider-service.test.ts
++++ b/sdk/packages/core/src/services/providers/local-provider-service.test.ts
+@@ -124,7 +124,7 @@ describe("live provider model loading", () => {
+ 					providers: {
+ 						freellm: {
+ 							provider: { ...provider, defaultModelId: "new" },
+-							models: { new: { id: "new" }, second: { id: "second" } },
++							models: { second: { id: "second" }, new: { id: "new" } },
+ 						},
+ 					},
+ 				}),
+@@ -152,10 +152,9 @@ describe("live provider model loading", () => {
+ 			expect(manager.getProviderSettings("freellm")?.model).toBe("old");
+ 			const collection = LlmsModels.getProviderCollectionSync("freellm");
+ 			expect(collection?.provider.defaultModelId).toBe("new");
+-			expect(Object.keys(collection?.models ?? {}).sort()).toEqual([
+-				"new",
+-				"second",
+-			]);
++			const catalog = await listLocalProviders(manager);
++			const freellm = catalog.providers.find(({ id }) => id === "freellm");
++			expect(freellm?.modelList.map(({ id }) => id)).toEqual(["second", "new"]);
+ 			expect(await readModelsFile(modelsPath)).toEqual(stale);
+ 		} finally {
+ 			vi.unstubAllEnvs();
+diff --git a/sdk/packages/core/src/services/providers/local-provider-service.ts b/sdk/packages/core/src/services/providers/local-provider-service.ts
+index 2592322..884d45b 100644
+--- a/sdk/packages/core/src/services/providers/local-provider-service.ts
++++ b/sdk/packages/core/src/services/providers/local-provider-service.ts
+@@ -168,10 +168,11 @@ export function isDedicatedTranscriptionModel(
+ 
+ function toSortedProviderModels(
+ 	modelMap: Record<string, ModelInfo>,
++	preserveCatalogOrder = false,
+ ): ProviderModel[] {
+-	return Object.entries(modelMap)
+-		.sort(([a], [b]) => a.localeCompare(b))
+-		.map(([modelId, info]) => toProviderModel(modelId, info));
++	const entries = Object.entries(modelMap);
++	if (!preserveCatalogOrder) entries.sort(([a], [b]) => a.localeCompare(b));
++	return entries.map(([modelId, info]) => toProviderModel(modelId, info));
+ }
+ 
+ async function resolveProviderModelMap(
+@@ -999,7 +1000,10 @@ export async function listLocalProviders(
+ 				]);
+ 				const modelList = applyClineFeaturedModels(
+ 					id,
+-					toSortedProviderModels(registeredModels),
++					toSortedProviderModels(
++						registeredModels,
++						info?.metadata?.forkManagedCatalog === "freellm-v1",
++					),
+ 					featuredData,
+ 				);
+ 				const directSettings = state.providers[id]?.settings;
+@@ -1118,7 +1122,11 @@ export async function getLocalProviderModels(
+ ): Promise<{ providerId: string; models: ProviderModel[] }> {
+ 	const id = providerId.trim();
+ 	const modelMap = await resolveProviderModelMap(id, config, options);
+-	let models = toSortedProviderModels(modelMap);
++	let models = toSortedProviderModels(
++		modelMap,
++		LlmsModels.getProviderCollectionSync(id)?.provider.metadata
++			?.forkManagedCatalog === "freellm-v1",
++	);
+ 	if (id === CLINE_PROVIDER_ID || id === CLINE_PASS_PROVIDER_ID) {
+ 		// Stamp the recommended-feed tiers onto the list so every client's
+ 		// picker gets Recommended/Free/Subscribed data without fetching and
+-- 
+2.56.1.windows.1
+
