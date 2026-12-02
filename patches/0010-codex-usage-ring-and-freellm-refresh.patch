@@ -1,0 +1,491 @@
+From 101827a6ca9f987b2c239fc5654e93fcc05e137a Mon Sep 17 00:00:00 2001
+From: FeraVolt <2546305+feravolt@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 09:17:57 +0600
+Subject: [PATCH] Show Codex subscription quota in chat and refresh Legacy BYOK
+
+---
+ .github/workflows/legacy-windows.yml          | 56 ++++++++++++
+ AGENTS.md                                     |  6 ++
+ README.md                                     | 10 +--
+ apps/examples/desktop-app/legacy/README.md    |  8 +-
+ apps/examples/desktop-app/legacy/package.json |  2 +-
+ .../components/views/chat/chat-input-bar.tsx  |  6 ++
+ .../views/settings/codex-usage-panel.test.tsx | 57 +++++++++++++
+ .../views/settings/codex-usage-panel.tsx      | 85 +++++++++++++++++--
+ .../desktop-app/webview/lib/locales/ru.json   |  1 +
+ fork/defaults/freellm.json                    | 33 ++++---
+ .../providers/local-provider-service.test.ts  |  2 +-
+ 11 files changed, 233 insertions(+), 33 deletions(-)
+ create mode 100644 .github/workflows/legacy-windows.yml
+ create mode 100644 apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.test.tsx
+
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+new file mode 100644
+index 0000000..5514b52
+--- /dev/null
++++ b/.github/workflows/legacy-windows.yml
+@@ -0,0 +1,56 @@
++name: Build Cline Legacy for Windows
++
++on:
++  workflow_dispatch:
++  push:
++    branches: [legacy/windows-7-81]
++
++permissions:
++  contents: read
++
++jobs:
++  windows-x64:
++    runs-on: windows-2025
++    timeout-minutes: 45
++    env:
++      NEXT_TELEMETRY_DISABLED: '1'
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: '24'
++      - uses: oven-sh/setup-bun@v2
++        with:
++          bun-version: '1.4.2'
++          no-cache: true
++      - name: Download published Electron Legacy and NSIS
++        shell: pwsh
++        run: |
++          function Get-Archive($url, $sha256, $name) {
++            $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
++            Invoke-WebRequest $url -OutFile $zip
++            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "Checksum mismatch: $name" }
++            Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP $name)
++          }
++          Get-Archive 'https://github.com/Alex313031/electron-legacy/releases/download/v44.11.6/electron-v44.11.6-win32-x64.zip' 'c324827bdb9b9b23aa9cffa4891eea7422c0f43e3949800ae624696e3cb68a34' electron
++          Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
++      - run: bun install --frozen-lockfile
++      - run: bun run build:sdk
++      - name: Test Codex quota and provider catalog
++        working-directory: apps/examples/desktop-app
++        run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts
++      - run: bun -F '@cline/code' build:web
++      - name: Package Cline and its harness
++        shell: pwsh
++        run: |
++          bun apps/examples/desktop-app/legacy/package.mts "$env:RUNNER_TEMP/electron" "$env:RUNNER_TEMP/nsis/nsis-3.13/makensis.exe" dist/legacy
++          if ($LASTEXITCODE) { exit $LASTEXITCODE }
++          $installer = Get-ChildItem dist/legacy/*-setup.exe
++          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
++          "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
++      - uses: actions/upload-artifact@v4
++        with:
++          name: cline-legacy-windows-x64
++          path: dist/legacy/*
++          if-no-files-found: error
++          compression-level: 0
+\ No newline at end of file
+diff --git a/AGENTS.md b/AGENTS.md
+index 49cfa3b..33c34ff 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,5 +1,11 @@
+ This is the **Cline** monorepo. Toolchain is **Bun 1.4.2** (package manager + task runner) with **Node >=22** as the runtime. Do not use npm/yarn/pnpm.
+ 
++## Cline Legacy (Windows)
++- Base: official Cline `desktop-v0.0.51`; target: Windows 7 SP1–8.1 x64, including Penryn (P9700, no AVX). This is the only agent-instructions file for the fork.
++- Keep the numbered source patches and their descriptions in `patches/`. Do not rebuild Chromium/Electron Legacy: use the published, SHA-256-pinned x64 runtime. Build only Cline's SDK, UI, sidecar/Hub and NSIS installer.
++- Build on modern Windows with `.github/workflows/legacy-windows.yml` or the commands in `apps/examples/desktop-app/legacy/README.md`. Test quota UI and parsing with `bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx sidecar/codex-usage.test.ts` from `apps/examples/desktop-app` after `bun run build:sdk`.
++- Validate on the target with `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`; this uses a separate profile. For actual Codex quota and generation, sign in from Providers and verify the chat ring with the user's account; never bundle or log credentials. FreeLLM availability changes and is subject to gateway limits.
++
+ Don't add `.changeset/` files or other per-PR changelog entries; changesets aren't used here. Release notes are written into the relevant `CHANGELOG.md` at release time.
+ 
+ ## Cloud Agent Instructions
+diff --git a/README.md b/README.md
+index 5829c5a..24715fa 100644
+--- a/README.md
++++ b/README.md
+@@ -1,16 +1,16 @@
+-# Cline Desktop Legacy
++# Cline Legacy
+ 
+ Неофициальный Cline Desktop для **Windows 7 SP1, 8 и 8.1 x64** с русским интерфейсом. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, SSE4.1). Основан на Cline Desktop 0.0.51.
+ 
+-[Скачать установщик](https://github.com/aktalascloud/cline-desktop-legacy/releases/tag/legacy-v0.0.51.2) · [Все релизы](https://github.com/aktalascloud/cline-desktop-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Замеры](apps/examples/desktop-app/legacy/PERFORMANCE.md)
++[Релизы и установщик](https://github.com/feravolt/Cline-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Патчи](patches/README.md)
+ 
+-- **ChatGPT Subscription (Codex)** — вход через браузер и оставшийся процент лимита с временем сброса в настройках провайдера. Доступ зависит от плана ChatGPT.
+-- **FreeLLM** — ERNIE 5.5 Flash Preview, Beam 1.0 и Nemotron 3.5 Super VL через Kilo Gateway. Ключ не требуется, запросы обрабатываются в облаке.
++- **ChatGPT Subscription (Codex)** — вход через браузер. Кружок рядом с полем ввода показывает наименьший остаток квоты; по нажатию видны все окна и время сброса. Доступ зависит от плана ChatGPT.
++- **FreeLLM** — ERNIE 5.5 Flash Preview, Nemotron 3.5 Super VL и Nemotron 3 Ultra через Kilo Gateway. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
+ - **Автокомпакт** — по умолчанию 90 000 токенов до компакта, лимит ввода 120 000, до 40 последних сообщений.
+ - **Команды агента** — Windows PowerShell по умолчанию, CMD через `CLINE_LEGACY_SHELL=cmd`.
+ - **Установка** для текущего пользователя, с опциональным ярлыком на рабочем столе. Профиль — `%APPDATA%\Cline Desktop Legacy`.
+ 
+-Релиз предварительный. Установку, обновление, запуск и удаление проверила на Windows 11. Для Windows 7 SP1 и 8.1 ранее проверили запуск Node.js и SQLite в WinPE на виртуальном Penryn. Подробности проверки находятся в описании релиза.
++Windows 7 SP1, 8 и 8.1 — целевые ОС. Запуск предыдущей версии `0.0.51-legacy.4` подтверждён на Windows Embedded 8.1 x64 с Core 2 Duo P9700. Сведения о проверке нового установщика — в описании релиза.
+ 
+ ## English
+ 
+diff --git a/apps/examples/desktop-app/legacy/README.md b/apps/examples/desktop-app/legacy/README.md
+index 8f1f635..aa8671d 100644
+--- a/apps/examples/desktop-app/legacy/README.md
++++ b/apps/examples/desktop-app/legacy/README.md
+@@ -1,4 +1,4 @@
+-# Cline Desktop Legacy RU 0.0.51-legacy.4
++# Cline Legacy 0.0.51-legacy.5
+ 
+ Неофициальная сборка Cline Desktop для 64-битных Windows 7 SP1, 8 и 8.1. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, 2 ядра, SSE4.1). Интерфейс и SDK взяты из тега `desktop-v0.0.51`.
+ 
+@@ -10,13 +10,13 @@ NSIS устанавливает приложение для текущего п
+ 
+ Русский интерфейс включён по умолчанию. В настройках можно переключиться на English. Автокомпакт включён по умолчанию, порог составляет 90 000 токенов, лимит ввода — 120 000, сохраняется до 40 последних сообщений с учётом бюджета модели. Полная история остаётся на диске.
+ 
+-В начале раздела BYOK блок «Бесплатные модели» показывает три модели FreeLLM через Kilo Gateway. Для него ключ не нужен. Каталог включает ERNIE 5.5 Flash Preview, Beam 1.0 и Nemotron 3.5 Super VL с баллами 31, 18 и 14 по Artificial Analysis Intelligence Index среди бесплатных моделей шлюза с подтверждённой оценкой и поддержкой инструментов. Потоковые вызовы инструментов у всех трёх проверены 28 ноября 2026 года. У шлюза общий лимит 200 запросов в час на IP. Запросы уходят в облако и могут журналироваться. Бесплатный endpoint NVIDIA предназначен для пробного использования, без личных или конфиденциальных данных. [Методика и оценки](https://artificialanalysis.ai/models/releases) · [Условия доступа Kilo](https://kilo.ai/docs/gateway/models-and-providers)
++В начале раздела BYOK блок «Бесплатные модели» показывает ERNIE 5.5 Flash Preview (31), Nemotron 3.5 Super VL (14) и Nemotron 3 Ultra (12). Это три модели с наиболее высокими подтверждёнными оценками Artificial Analysis Intelligence Index среди доступных анонимно в Kilo Gateway с поддержкой инструментов на 2 декабря 2026 года. Потоковые вызовы инструментов без ключа проверены в тот же день. У шлюза общий лимит 200 запросов в час на IP. Запросы уходят в облако и могут журналироваться. Бесплатный endpoint NVIDIA предназначен для пробного использования, без личных или конфиденциальных данных. [Методика и оценки](https://artificialanalysis.ai/models/releases) · [Условия доступа Kilo](https://kilo.ai/docs/gateway/models-and-providers)
+ 
+ Перенесены патчи [02–04 из ветки AVX1](https://github.com/aktalascloud/cline-desktop-legacy/tree/292f1627d48d97f078dfd9f9de551dc9c1c387a0/patches/local). Legacy использует свой установщик и собственный рантайм для Penryn.
+ 
+ ## Подписка ChatGPT и команды агента
+ 
+-В настройках провайдеров выберите **ChatGPT Subscription (Codex)** и войдите через браузер. В карточке после входа появится оставшийся процент квоты по окнам и время сброса, если ChatGPT возвращает эти данные. Кнопка обновления запрашивает актуальные лимиты. Для такого входа достаточно подписки с доступом к Codex. Лимиты берутся из ответа ChatGPT, независимо от счётчика токенов Cline.
++В настройках провайдеров выберите **ChatGPT Subscription (Codex)** и войдите через браузер. Если Codex выбран в локальном чате, кружок рядом с полем ввода показывает наименьший оставшийся процент среди всех окон. Нажатие раскрывает отдельные окна, время сброса и кнопку обновления. Прочерк означает, что квота неизвестна; `0%` означает, что она исчерпана. Лимиты берутся из ответа ChatGPT независимо от счётчика токенов Cline.
+ 
+ Агент использует штатный Windows PowerShell без загрузки профиля. Команды передаются через UTF-8 stdin. Для CMD задайте `CLINE_LEGACY_SHELL=cmd` в окружении до запуска приложения и его Hub. При смене окружения завершите приложение и его Hub, чтобы новый сеанс получил настройку. Команду для CMD окружает внешняя пара кавычек, а внутренние кавычки передаются без экранирования Node. Для русскоязычного вывода на старых системах используйте PowerShell с UTF-8. Вывод внешних утилит в CMD зависит от их кодовой страницы.
+ 
+@@ -36,7 +36,7 @@ bun -F @cline/code build:web
+ bun apps/examples/desktop-app/legacy/package.mts C:\Build\ElectronLegacy C:\Build\NSIS\makensis.exe ..\dist
+ ```
+ 
+-Результат — `Cline_0.0.51-legacy.4_x64-setup.exe`. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
++Результат — `Cline_0.0.51-legacy.5_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
+ 
+ Для нативного Electron с профилем Penryn соберите x86-проверку SSE4.1 из `penryn-cpu-check.c`. Из x86 Native Tools Prompt выполните в этой папке:
+ 
+diff --git a/apps/examples/desktop-app/legacy/package.json b/apps/examples/desktop-app/legacy/package.json
+index 08b6911..8680ad1 100644
+--- a/apps/examples/desktop-app/legacy/package.json
++++ b/apps/examples/desktop-app/legacy/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "cline-desktop-legacy",
+-	"version": "0.0.51-legacy.4",
++	"version": "0.0.51-legacy.5",
+ 	"private": true,
+ 	"main": "main.cjs"
+ }
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
+index dd33a94..df53e52 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
+@@ -35,6 +35,7 @@ import {
+ } from "lucide-react";
+ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import { SpeechInput } from "@/components/ai-elements/speech-input";
++import { CodexUsagePanel } from "@/components/views/settings/codex-usage-panel";
+ import {
+ 	Select,
+ 	SelectContent,
+@@ -1812,6 +1813,11 @@ function ChatInputBarImpl({
+ 							/>
+ 						</div>
+ 					) : null}
++					{executionTarget === "local" &&
++						environmentId === LOCAL_WORKSPACE_ENVIRONMENT_ID &&
++						normalizeProviderId(provider) === "openai-codex" && (
++							<CodexUsagePanel ring />
++						)}
+ 				</AgentComposerSettingsEnd>
+ 			</AgentComposerSettings>
+ 		</AgentComposer>
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.test.tsx b/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.test.tsx
+new file mode 100644
+index 0000000..23c232c
+--- /dev/null
++++ b/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.test.tsx
+@@ -0,0 +1,57 @@
++// @vitest-environment jsdom
++
++import { act } from "react";
++import { createRoot, type Root } from "react-dom/client";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { invalidateProviderCatalogCache } from "@/lib/provider-model-catalog";
++import { CodexUsagePanel } from "./codex-usage-panel";
++
++const invoke = vi.hoisted(() => vi.fn());
++vi.mock("@/lib/desktop-client", () => ({ desktopClient: { invoke } }));
++
++let host: HTMLDivElement;
++let root: Root;
++
++beforeEach(() => {
++	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
++	invoke.mockReset();
++	host = document.createElement("div");
++	document.body.append(host);
++	root = createRoot(host);
++});
++
++afterEach(async () => {
++	await act(async () => root.unmount());
++	host.remove();
++});
++
++it("shows the lowest remaining quota, lists every window, and clears on disconnect", async () => {
++	invoke.mockResolvedValue({
++		limits: [{ windows: [{ usedPercent: 12, windowSeconds: 18000 }, { usedPercent: 60, windowSeconds: 604800, resetsAt: 1796200000 }] }],
++	});
++	await act(async () => root.render(<CodexUsagePanel ring />));
++	const trigger = host.querySelector("button")!;
++	expect(trigger.textContent).toBe("40%");
++	expect(trigger.getAttribute("aria-label")).toContain("40% remaining");
++	expect(invoke).toHaveBeenCalledWith("get_codex_usage");
++	await act(async () => trigger.click());
++	const details = document.querySelector('[data-slot="popover-content"]');
++	expect(details?.textContent).toContain("5 h window · 88% remaining");
++	expect(details?.textContent).toContain("168 h window · 40% remaining");
++	expect(details?.textContent).toContain("Resets ");
++	invoke.mockResolvedValue(null);
++	await act(async () => invalidateProviderCatalogCache());
++	expect(trigger.textContent).toBe("—");
++	expect(details?.textContent).toContain("Sign in to ChatGPT");
++});
++
++it("does not confuse an exhausted quota with a request error", async () => {
++	invoke.mockResolvedValueOnce({ limits: [{ windows: [{ usedPercent: 100 }] }] });
++	await act(async () => root.render(<CodexUsagePanel ring />));
++	const trigger = host.querySelector("button")!;
++	expect(trigger.textContent).toBe("0%");
++	invoke.mockRejectedValue(new Error("offline"));
++	await act(async () => trigger.click());
++	expect(trigger.textContent).toBe("—");
++	expect(document.body.textContent).toContain("Could not load Codex subscription limits.");
++});
+\ No newline at end of file
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.tsx b/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.tsx
+index f3b0d71..66af944 100644
+--- a/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.tsx
++++ b/apps/examples/desktop-app/webview/components/views/settings/codex-usage-panel.tsx
+@@ -2,17 +2,40 @@
+ 
+ import { useEffect, useState } from "react";
+ import { Button } from "@/components/ui/button";
++import {
++	Popover,
++	PopoverContent,
++	PopoverTrigger,
++} from "@/components/ui/popover";
+ import { desktopClient } from "@/lib/desktop-client";
+ import { useTranslation } from "@/lib/i18n";
++import { subscribeToProviderCatalogInvalidation } from "@/lib/provider-model-catalog";
+ import type { CodexUsage } from "../../../../sidecar/codex-usage";
+ 
+-export function CodexUsagePanel() {
++export function CodexUsagePanel({ ring = false }: { ring?: boolean }) {
+ 	const t = useTranslation();
+ 	const [revision, setRevision] = useState(0);
+ 	const [result, setResult] = useState<CodexUsage | null>(null);
+ 	const [status, setStatus] = useState<"loading" | "ready" | "error">(
+ 		"loading",
+ 	);
++	const refresh = () => setRevision((value) => value + 1);
++
++	useEffect(() => {
++		if (!ring) return;
++		const unsubscribe = subscribeToProviderCatalogInvalidation(() => {
++			setResult(null);
++			setStatus("loading");
++			setRevision((value) => value + 1);
++		});
++		const timer = window.setInterval(() => {
++			setRevision((value) => value + 1);
++		}, 60_000);
++		return () => {
++			unsubscribe();
++			window.clearInterval(timer);
++		};
++	}, [ring]);
+ 
+ 	useEffect(() => {
+ 		let active = true;
+@@ -33,8 +56,8 @@ export function CodexUsagePanel() {
+ 		};
+ 	}, [revision]);
+ 
+-	return (
+-		<div className="mt-3 space-y-2 rounded-lg border px-4 py-3 text-sm">
++	const details = (
++		<div className="space-y-2 text-sm">
+ 			<div className="flex items-center justify-between gap-2">
+ 				<span className="font-medium">{t("Codex subscription limits")}</span>
+ 				<Button
+@@ -43,7 +66,7 @@ export function CodexUsagePanel() {
+ 					disabled={status === "loading"}
+ 					onClick={() => {
+ 						setStatus("loading");
+-						setRevision((value) => value + 1);
++						refresh();
+ 					}}
+ 				>
+ 					{t("Refresh")}
+@@ -55,7 +78,10 @@ export function CodexUsagePanel() {
+ 			{status === "error" && (
+ 				<p role="status">{t("Could not load Codex subscription limits.")}</p>
+ 			)}
+-			{status === "ready" && !result?.limits.length && (
++			{status === "ready" && !result && (
++				<p role="status">{t("Sign in to ChatGPT in Providers to see Codex limits.")}</p>
++			)}
++			{status === "ready" && result?.limits.length === 0 && (
+ 				<p role="status">{t("No Codex limits reported for this account.")}</p>
+ 			)}
+ 			{status === "ready" &&
+@@ -102,4 +128,53 @@ export function CodexUsagePanel() {
+ 				))}
+ 		</div>
+ 	);
++	if (!ring) {
++		return <div className="mt-3 rounded-lg border px-4 py-3">{details}</div>;
++	}
++
++	const windows = result?.limits.flatMap((limit) => limit.windows) ?? [];
++	const remaining = windows.length
++		? Math.floor(100 - Math.max(...windows.map((window) => window.usedPercent)))
++		: null;
++	const title = t("Codex subscription limits");
++	const label =
++		remaining === null
++			? title
++			: `${title}: ${t("{percent}% remaining").replace("{percent}", String(remaining))}`;
++	return (
++		<Popover
++			onOpenChange={(open) => {
++				if (open) refresh();
++			}}
++		>
++			<PopoverTrigger asChild>
++				<Button
++					aria-label={label}
++					title={label}
++					className="relative size-8 shrink-0 p-0 data-[state=open]:bg-surface-hover"
++					size="icon-sm"
++					type="button"
++					variant="text"
++				>
++					<svg aria-hidden="true" className="absolute size-7" viewBox="0 0 28 28">
++						<circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.22" />
++						{remaining !== null && (
++							<circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray={`${remaining} 100`} transform="rotate(-90 14 14)" />
++						)}
++					</svg>
++					<span aria-hidden="true" className="text-[9px] tabular-nums">
++						{remaining === null ? "—" : `${remaining}%`}
++					</span>
++				</Button>
++			</PopoverTrigger>
++			<PopoverContent
++				align="end"
++				side="top"
++				sideOffset={8}
++				className="max-h-[min(24rem,70vh)] w-72 overflow-auto"
++			>
++				{details}
++			</PopoverContent>
++		</Popover>
++	);
+ }
+diff --git a/apps/examples/desktop-app/webview/lib/locales/ru.json b/apps/examples/desktop-app/webview/lib/locales/ru.json
+index f4bdbe6..05dfd5d 100644
+--- a/apps/examples/desktop-app/webview/lib/locales/ru.json
++++ b/apps/examples/desktop-app/webview/lib/locales/ru.json
+@@ -3,6 +3,7 @@
+   "Loading subscription limits...": "Загрузка лимитов подписки…",
+   "Could not load Codex subscription limits.": "Не удалось загрузить лимиты подписки Codex.",
+   "No Codex limits reported for this account.": "Для этого аккаунта Codex не вернул лимиты.",
++  "Sign in to ChatGPT in Providers to see Codex limits.": "Войдите в ChatGPT в настройках провайдеров, чтобы увидеть лимиты Codex.",
+   "{hours} h window": "Окно {hours} ч",
+   "Primary window": "Основное окно",
+   "Secondary window": "Дополнительное окно",
+diff --git a/fork/defaults/freellm.json b/fork/defaults/freellm.json
+index 3a74089..a7bdd27 100644
+--- a/fork/defaults/freellm.json
++++ b/fork/defaults/freellm.json
+@@ -1,12 +1,11 @@
+ {
+   "version": 1,
+-  "reviewed_date": "2026-11-28",
++  "reviewed_date": "2026-12-02",
+   "source": "https://ai-gateway.kilo.ai/api/v1/models",
+   "shared_hourly_limit": 200,
+   "user_key_required": false,
+   "vendors": [
+     "Baidu",
+-    "Reflection",
+     "NVIDIA"
+   ],
+   "providers": {
+@@ -39,38 +38,38 @@
+           ],
+           "inputPrice": 0,
+           "outputPrice": 0,
+-          "description": "Artificial Analysis Intelligence Index: 31 (2026-11-27)"
++          "description": "Artificial Analysis Intelligence Index: 31 (2026-12-02)"
+         },
+-        "reflection/beam-free": {
+-          "id": "reflection/beam-free",
+-          "name": "Beam 1.0",
+-          "contextWindow": 1048576,
++        "nvidia/nemotron-3.5-super-vl:free": {
++          "id": "nvidia/nemotron-3.5-super-vl:free",
++          "name": "Nemotron 3.5 Super VL",
++          "contextWindow": 1000000,
+           "maxTokens": 131072,
+           "capabilities": [
+             "tools",
+             "streaming",
+             "reasoning",
+-            "temperature"
++            "temperature",
++            "images"
+           ],
+           "inputPrice": 0,
+           "outputPrice": 0,
+-          "description": "Artificial Analysis Intelligence Index: 18 (2026-11-27)"
++          "description": "Artificial Analysis Intelligence Index: 14 (2026-12-02)"
+         },
+-        "nvidia/nemotron-3.5-super-vl:free": {
+-          "id": "nvidia/nemotron-3.5-super-vl:free",
+-          "name": "Nemotron 3.5 Super VL",
+-          "contextWindow": 1000000,
+-          "maxTokens": 131072,
++        "nvidia/nemotron-3-ultra-550b-a55b:free": {
++          "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
++          "name": "Nemotron 3 Ultra 550B A55B",
++          "contextWindow": 262144,
++          "maxTokens": 65536,
+           "capabilities": [
+             "tools",
+             "streaming",
+             "reasoning",
+-            "temperature",
+-            "images"
++            "temperature"
+           ],
+           "inputPrice": 0,
+           "outputPrice": 0,
+-          "description": "Artificial Analysis Intelligence Index: 14 (2026-11-27)"
++          "description": "Artificial Analysis Intelligence Index: 12 (2026-12-02)"
+         }
+       }
+     }
+diff --git a/sdk/packages/core/src/services/providers/local-provider-service.test.ts b/sdk/packages/core/src/services/providers/local-provider-service.test.ts
+index 435923c..f01a080 100644
+--- a/sdk/packages/core/src/services/providers/local-provider-service.test.ts
++++ b/sdk/packages/core/src/services/providers/local-provider-service.test.ts
+@@ -86,8 +86,8 @@ describe("live provider model loading", () => {
+ 		const provider = catalog.providers.freellm;
+ 		expect(Object.keys(provider?.models ?? {})).toEqual([
+ 			"baidu/ernie-5.5-flash-preview:free",
+-			"reflection/beam-free",
+ 			"nvidia/nemotron-3.5-super-vl:free",
++			"nvidia/nemotron-3-ultra-550b-a55b:free",
+ 		]);
+ 		expect(provider?.provider?.defaultModelId).toBe(
+ 			"baidu/ernie-5.5-flash-preview:free",
