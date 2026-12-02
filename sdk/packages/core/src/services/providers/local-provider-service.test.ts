@@ -124,7 +124,7 @@ describe("live provider model loading", () => {
 					providers: {
 						freellm: {
 							provider: { ...provider, defaultModelId: "new" },
-							models: { new: { id: "new" }, second: { id: "second" } },
+							models: { second: { id: "second" }, new: { id: "new" } },
 						},
 					},
 				}),
@@ -152,10 +152,9 @@ describe("live provider model loading", () => {
 			expect(manager.getProviderSettings("freellm")?.model).toBe("old");
 			const collection = LlmsModels.getProviderCollectionSync("freellm");
 			expect(collection?.provider.defaultModelId).toBe("new");
-			expect(Object.keys(collection?.models ?? {}).sort()).toEqual([
-				"new",
-				"second",
-			]);
+			const catalog = await listLocalProviders(manager);
+			const freellm = catalog.providers.find(({ id }) => id === "freellm");
+			expect(freellm?.modelList.map(({ id }) => id)).toEqual(["second", "new"]);
 			expect(await readModelsFile(modelsPath)).toEqual(stale);
 		} finally {
 			vi.unstubAllEnvs();

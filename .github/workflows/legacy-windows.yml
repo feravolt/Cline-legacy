@@ -36,6 +36,9 @@ jobs:
           Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
       - run: bun install --frozen-lockfile
       - run: bun run build:sdk
+      - name: Test the managed FreeLLM catalog
+        working-directory: sdk/packages/core
+        run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
       - name: Test Codex quota and provider catalog
         working-directory: apps/examples/desktop-app
         run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx webview/components/views/settings/provider-list-view.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts

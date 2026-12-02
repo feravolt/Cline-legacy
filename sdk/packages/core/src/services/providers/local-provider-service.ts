@@ -168,10 +168,11 @@ export function isDedicatedTranscriptionModel(
 
 function toSortedProviderModels(
 	modelMap: Record<string, ModelInfo>,
+	preserveCatalogOrder = false,
 ): ProviderModel[] {
-	return Object.entries(modelMap)
-		.sort(([a], [b]) => a.localeCompare(b))
-		.map(([modelId, info]) => toProviderModel(modelId, info));
+	const entries = Object.entries(modelMap);
+	if (!preserveCatalogOrder) entries.sort(([a], [b]) => a.localeCompare(b));
+	return entries.map(([modelId, info]) => toProviderModel(modelId, info));
 }
 
 async function resolveProviderModelMap(
@@ -999,7 +1000,10 @@ export async function listLocalProviders(
 				]);
 				const modelList = applyClineFeaturedModels(
 					id,
-					toSortedProviderModels(registeredModels),
+					toSortedProviderModels(
+						registeredModels,
+						info?.metadata?.forkManagedCatalog === "freellm-v1",
+					),
 					featuredData,
 				);
 				const directSettings = state.providers[id]?.settings;
@@ -1118,7 +1122,11 @@ export async function getLocalProviderModels(
 ): Promise<{ providerId: string; models: ProviderModel[] }> {
 	const id = providerId.trim();
 	const modelMap = await resolveProviderModelMap(id, config, options);
-	let models = toSortedProviderModels(modelMap);
+	let models = toSortedProviderModels(
+		modelMap,
+		LlmsModels.getProviderCollectionSync(id)?.provider.metadata
+			?.forkManagedCatalog === "freellm-v1",
+	);
 	if (id === CLINE_PROVIDER_ID || id === CLINE_PASS_PROVIDER_ID) {
 		// Stamp the recommended-feed tiers onto the list so every client's
 		// picker gets Recommended/Free/Subscribed data without fetching and
