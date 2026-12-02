@@ -2,17 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { desktopClient } from "@/lib/desktop-client";
 import { useTranslation } from "@/lib/i18n";
+import { subscribeToProviderCatalogInvalidation } from "@/lib/provider-model-catalog";
 import type { CodexUsage } from "../../../../sidecar/codex-usage";
 
-export function CodexUsagePanel() {
+export function CodexUsagePanel({ ring = false }: { ring?: boolean }) {
 	const t = useTranslation();
 	const [revision, setRevision] = useState(0);
 	const [result, setResult] = useState<CodexUsage | null>(null);
 	const [status, setStatus] = useState<"loading" | "ready" | "error">(
 		"loading",
 	);
+	const refresh = () => setRevision((value) => value + 1);
+
+	useEffect(() => {
+		if (!ring) return;
+		const unsubscribe = subscribeToProviderCatalogInvalidation(() => {
+			setResult(null);
+			setStatus("loading");
+			setRevision((value) => value + 1);
+		});
+		const timer = window.setInterval(() => {
+			setRevision((value) => value + 1);
+		}, 60_000);
+		return () => {
+			unsubscribe();
+			window.clearInterval(timer);
+		};
+	}, [ring]);
 
 	useEffect(() => {
 		let active = true;
@@ -33,8 +56,8 @@ export function CodexUsagePanel() {
 		};
 	}, [revision]);
 
-	return (
-		<div className="mt-3 space-y-2 rounded-lg border px-4 py-3 text-sm">
+	const details = (
+		<div className="space-y-2 text-sm">
 			<div className="flex items-center justify-between gap-2">
 				<span className="font-medium">{t("Codex subscription limits")}</span>
 				<Button
@@ -43,7 +66,7 @@ export function CodexUsagePanel() {
 					disabled={status === "loading"}
 					onClick={() => {
 						setStatus("loading");
-						setRevision((value) => value + 1);
+						refresh();
 					}}
 				>
 					{t("Refresh")}
@@ -55,7 +78,10 @@ export function CodexUsagePanel() {
 			{status === "error" && (
 				<p role="status">{t("Could not load Codex subscription limits.")}</p>
 			)}
-			{status === "ready" && !result?.limits.length && (
+			{status === "ready" && !result && (
+				<p role="status">{t("Sign in to ChatGPT in Providers to see Codex limits.")}</p>
+			)}
+			{status === "ready" && result?.limits.length === 0 && (
 				<p role="status">{t("No Codex limits reported for this account.")}</p>
 			)}
 			{status === "ready" &&
@@ -101,5 +127,54 @@ export function CodexUsagePanel() {
 					</div>
 				))}
 		</div>
+	);
+	if (!ring) {
+		return <div className="mt-3 rounded-lg border px-4 py-3">{details}</div>;
+	}
+
+	const windows = result?.limits.flatMap((limit) => limit.windows) ?? [];
+	const remaining = windows.length
+		? Math.floor(100 - Math.max(...windows.map((window) => window.usedPercent)))
+		: null;
+	const title = t("Codex subscription limits");
+	const label =
+		remaining === null
+			? title
+			: `${title}: ${t("{percent}% remaining").replace("{percent}", String(remaining))}`;
+	return (
+		<Popover
+			onOpenChange={(open) => {
+				if (open) refresh();
+			}}
+		>
+			<PopoverTrigger asChild>
+				<Button
+					aria-label={label}
+					title={label}
+					className="relative size-8 shrink-0 p-0 data-[state=open]:bg-surface-hover"
+					size="icon-sm"
+					type="button"
+					variant="text"
+				>
+					<svg aria-hidden="true" className="absolute size-7" viewBox="0 0 28 28">
+						<circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.22" />
+						{remaining !== null && (
+							<circle cx="14" cy="14" r="12" fill="none" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray={`${remaining} 100`} transform="rotate(-90 14 14)" />
+						)}
+					</svg>
+					<span aria-hidden="true" className="text-[9px] tabular-nums">
+						{remaining === null ? "—" : `${remaining}%`}
+					</span>
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				side="top"
+				sideOffset={8}
+				className="max-h-[min(24rem,70vh)] w-72 overflow-auto"
+			>
+				{details}
+			</PopoverContent>
+		</Popover>
 	);
 }

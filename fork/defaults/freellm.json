@@ -1,12 +1,11 @@
 {
   "version": 1,
-  "reviewed_date": "2026-11-28",
+  "reviewed_date": "2026-12-02",
   "source": "https://ai-gateway.kilo.ai/api/v1/models",
   "shared_hourly_limit": 200,
   "user_key_required": false,
   "vendors": [
     "Baidu",
-    "Reflection",
     "NVIDIA"
   ],
   "providers": {
@@ -39,22 +38,7 @@
           ],
           "inputPrice": 0,
           "outputPrice": 0,
-          "description": "Artificial Analysis Intelligence Index: 31 (2026-11-27)"
-        },
-        "reflection/beam-free": {
-          "id": "reflection/beam-free",
-          "name": "Beam 1.0",
-          "contextWindow": 1048576,
-          "maxTokens": 131072,
-          "capabilities": [
-            "tools",
-            "streaming",
-            "reasoning",
-            "temperature"
-          ],
-          "inputPrice": 0,
-          "outputPrice": 0,
-          "description": "Artificial Analysis Intelligence Index: 18 (2026-11-27)"
+          "description": "Artificial Analysis Intelligence Index: 31 (2026-12-02)"
         },
         "nvidia/nemotron-3.5-super-vl:free": {
           "id": "nvidia/nemotron-3.5-super-vl:free",
@@ -70,7 +54,22 @@
           ],
           "inputPrice": 0,
           "outputPrice": 0,
-          "description": "Artificial Analysis Intelligence Index: 14 (2026-11-27)"
+          "description": "Artificial Analysis Intelligence Index: 14 (2026-12-02)"
+        },
+        "nvidia/nemotron-3-ultra-550b-a55b:free": {
+          "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+          "name": "Nemotron 3 Ultra 550B A55B",
+          "contextWindow": 262144,
+          "maxTokens": 65536,
+          "capabilities": [
+            "tools",
+            "streaming",
+            "reasoning",
+            "temperature"
+          ],
+          "inputPrice": 0,
+          "outputPrice": 0,
+          "description": "Artificial Analysis Intelligence Index: 12 (2026-12-02)"
         }
       }
     }

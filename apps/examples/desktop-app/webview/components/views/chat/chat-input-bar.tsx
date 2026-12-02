@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
+import { CodexUsagePanel } from "@/components/views/settings/codex-usage-panel";
 import {
 	Select,
 	SelectContent,
@@ -1812,6 +1813,11 @@ function ChatInputBarImpl({
 							/>
 						</div>
 					) : null}
+					{executionTarget === "local" &&
+						environmentId === LOCAL_WORKSPACE_ENVIRONMENT_ID &&
+						normalizeProviderId(provider) === "openai-codex" && (
+							<CodexUsagePanel ring />
+						)}
 				</AgentComposerSettingsEnd>
 			</AgentComposerSettings>
 		</AgentComposer>

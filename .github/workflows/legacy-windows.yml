@@ -1,0 +1,56 @@
+name: Build Cline Legacy for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [legacy/windows-7-81]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.2'
+          no-cache: true
+      - name: Download published Electron Legacy and NSIS
+        shell: pwsh
+        run: |
+          function Get-Archive($url, $sha256, $name) {
+            $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+            Invoke-WebRequest $url -OutFile $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha256) { throw "Checksum mismatch: $name" }
+            Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP $name)
+          }
+          Get-Archive 'https://github.com/Alex313031/electron-legacy/releases/download/v44.11.6/electron-v44.11.6-win32-x64.zip' 'c324827bdb9b9b23aa9cffa4891eea7422c0f43e3949800ae624696e3cb68a34' electron
+          Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
+      - run: bun install --frozen-lockfile
+      - run: bun run build:sdk
+      - name: Test Codex quota and provider catalog
+        working-directory: apps/examples/desktop-app
+        run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts
+      - run: bun -F '@cline/code' build:web
+      - name: Package Cline and its harness
+        shell: pwsh
+        run: |
+          bun apps/examples/desktop-app/legacy/package.mts "$env:RUNNER_TEMP/electron" "$env:RUNNER_TEMP/nsis/nsis-3.13/makensis.exe" dist/legacy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem dist/legacy/*-setup.exe
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cline-legacy-windows-x64
+          path: dist/legacy/*
+          if-no-files-found: error
+          compression-level: 0

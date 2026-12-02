@@ -86,8 +86,8 @@ describe("live provider model loading", () => {
 		const provider = catalog.providers.freellm;
 		expect(Object.keys(provider?.models ?? {})).toEqual([
 			"baidu/ernie-5.5-flash-preview:free",
-			"reflection/beam-free",
 			"nvidia/nemotron-3.5-super-vl:free",
+			"nvidia/nemotron-3-ultra-550b-a55b:free",
 		]);
 		expect(provider?.provider?.defaultModelId).toBe(
 			"baidu/ernie-5.5-flash-preview:free",

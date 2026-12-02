@@ -1,6 +1,6 @@
 {
 	"name": "cline-desktop-legacy",
-	"version": "0.0.51-legacy.4",
+	"version": "0.0.51-legacy.5",
 	"private": true,
 	"main": "main.cjs"
 }

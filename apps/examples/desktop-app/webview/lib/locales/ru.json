@@ -3,6 +3,7 @@
   "Loading subscription limits...": "Загрузка лимитов подписки…",
   "Could not load Codex subscription limits.": "Не удалось загрузить лимиты подписки Codex.",
   "No Codex limits reported for this account.": "Для этого аккаунта Codex не вернул лимиты.",
+  "Sign in to ChatGPT in Providers to see Codex limits.": "Войдите в ChatGPT в настройках провайдеров, чтобы увидеть лимиты Codex.",
   "{hours} h window": "Окно {hours} ч",
   "Primary window": "Основное окно",
   "Secondary window": "Дополнительное окно",

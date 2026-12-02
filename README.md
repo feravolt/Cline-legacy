@@ -1,16 +1,16 @@
-# Cline Desktop Legacy
+# Cline Legacy
 
 Неофициальный Cline Desktop для **Windows 7 SP1, 8 и 8.1 x64** с русским интерфейсом. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, SSE4.1). Основан на Cline Desktop 0.0.51.
 
-[Скачать установщик](https://github.com/aktalascloud/cline-desktop-legacy/releases/tag/legacy-v0.0.51.2) · [Все релизы](https://github.com/aktalascloud/cline-desktop-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Замеры](apps/examples/desktop-app/legacy/PERFORMANCE.md)
+[Релизы и установщик](https://github.com/feravolt/Cline-legacy/releases) · [Сборка](apps/examples/desktop-app/legacy/README.md) · [Патчи](patches/README.md)
 
-- **ChatGPT Subscription (Codex)** — вход через браузер и оставшийся процент лимита с временем сброса в настройках провайдера. Доступ зависит от плана ChatGPT.
-- **FreeLLM** — ERNIE 5.5 Flash Preview, Beam 1.0 и Nemotron 3.5 Super VL через Kilo Gateway. Ключ не требуется, запросы обрабатываются в облаке.
+- **ChatGPT Subscription (Codex)** — вход через браузер. Кружок рядом с полем ввода показывает наименьший остаток квоты; по нажатию видны все окна и время сброса. Доступ зависит от плана ChatGPT.
+- **FreeLLM** — ERNIE 5.5 Flash Preview, Nemotron 3.5 Super VL и Nemotron 3 Ultra через Kilo Gateway. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
 - **Автокомпакт** — по умолчанию 90 000 токенов до компакта, лимит ввода 120 000, до 40 последних сообщений.
 - **Команды агента** — Windows PowerShell по умолчанию, CMD через `CLINE_LEGACY_SHELL=cmd`.
 - **Установка** для текущего пользователя, с опциональным ярлыком на рабочем столе. Профиль — `%APPDATA%\Cline Desktop Legacy`.
 
-Релиз предварительный. Установку, обновление, запуск и удаление проверила на Windows 11. Для Windows 7 SP1 и 8.1 ранее проверили запуск Node.js и SQLite в WinPE на виртуальном Penryn. Подробности проверки находятся в описании релиза.
+Windows 7 SP1, 8 и 8.1 — целевые ОС. Запуск предыдущей версии `0.0.51-legacy.4` подтверждён на Windows Embedded 8.1 x64 с Core 2 Duo P9700. Сведения о проверке нового установщика — в описании релиза.
 
 ## English
 
