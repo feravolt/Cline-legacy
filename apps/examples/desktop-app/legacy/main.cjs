@@ -12,10 +12,15 @@ const {
 } = require("electron");
 const assert = require("node:assert/strict");
 const { fork } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
+const { once } = require("node:events");
 const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { rm } = require("node:fs/promises");
 const { createServer } = require("node:net");
 const { dirname, join, resolve, sep } = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { matchesPassword, readPassword, writePassword } = require("./launch-password.cjs");
+const { loginShortcut, startupFlag } = require("./login-shortcut.cjs");
 
 const startedAt = performance.now();
 const timings = {};
@@ -33,6 +38,8 @@ const profileSwitch = Boolean(
 	smokeOutput && process.argv.includes("--profile-switch"),
 );
 const traySmoke = Boolean(smokeOutput && process.argv.includes("--tray-test"));
+const launchSmoke = Boolean(smokeOutput && process.argv.includes("--launch-test"));
+const startsInTray = process.argv.includes(startupFlag);
 let backendEndpoint;
 app.setPath(
 	"userData",
@@ -57,6 +64,45 @@ let window;
 let tray;
 let backend;
 let quitting = false;
+let ready = false;
+let pendingOpen = false;
+let chatStartup;
+let passwordPath;
+let password;
+let unlocked = false;
+let passwordWindow;
+let passwordMode;
+let checkingPassword = false;
+let retryAt = 0;
+let login;
+
+function reportFailure(error) {
+	if (smokeOutput) {
+		writeFileSync(smokeOutput, JSON.stringify({ error: error.message }, null, 2));
+	} else {
+		dialog.showErrorBox("Cline Desktop Legacy", error.message);
+	}
+	app.quit();
+}
+
+async function openChat() {
+	if (quitting) return;
+	if (!ready) {
+		pendingOpen = true;
+		return;
+	}
+	if (password && !unlocked) {
+		showPassword("unlock");
+		return;
+	}
+	if (!chatStartup) chatStartup = startChat();
+	else showWindow();
+	await chatStartup;
+}
+
+function requestOpen() {
+	void openChat().catch(reportFailure);
+}
 
 function showWindow() {
 	if (!window || window.isDestroyed() || quitting) return;
@@ -71,20 +117,101 @@ function setupTray() {
 		if (icon.isEmpty()) throw new Error("Missing Cline tray icon");
 		tray = new Tray(icon);
 		tray.setToolTip("Cline Desktop Legacy");
-		tray.setContextMenu(
-			Menu.buildFromTemplate([
-				{ label: "Открыть Cline / Open", click: showWindow },
-				{ type: "separator" },
-				{ label: "Выход / Quit", click: () => app.quit() },
-			]),
-		);
-		tray.on("click", showWindow);
+		updateTrayMenu();
+		tray.on("click", requestOpen);
 	} catch (error) {
 		tray?.destroy();
 		tray = undefined;
 		console.warn("Could not create Cline tray:", error);
 	}
 }
+
+function updateTrayMenu() {
+	if (!tray || tray.isDestroyed()) return;
+	tray.setContextMenu(Menu.buildFromTemplate([
+		{ label: "Открыть Cline / Open", click: requestOpen },
+		{ label: "Автозапуск в трей / Start at login", type: "checkbox", checked: login.enabled(), click: (item) => {
+			try {
+				login.set(item.checked);
+			} catch (error) {
+				dialog.showErrorBox("Cline Desktop Legacy", error.message);
+			} finally {
+				updateTrayMenu();
+			}
+		} },
+		{ label: password ? "Изменить пароль запуска…" : "Установить пароль запуска…", click: () => showPassword(password ? "change" : "set") },
+		{ label: "Снять пароль запуска…", enabled: Boolean(password), click: () => showPassword("remove") },
+		{ type: "separator" },
+		{ label: "Выход / Quit", click: () => app.quit() },
+	]));
+}
+
+function showPassword(mode) {
+	if (quitting) return;
+	if (passwordWindow) {
+		passwordWindow.show();
+		passwordWindow.focus();
+		return;
+	}
+	passwordMode = mode;
+	const prompt = new BrowserWindow({
+		width: 465, height: mode === "set" || mode === "change" ? 465 : 290,
+		autoHideMenuBar: true, resizable: false, minimizable: false, icon: iconPath,
+		webPreferences: {
+			preload: join(__dirname, "password-preload.cjs"),
+			sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false,
+		},
+	});
+	passwordWindow = prompt;
+	prompt.webContents.on("will-navigate", (event) => event.preventDefault());
+	prompt.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	prompt.once("closed", () => {
+		passwordWindow = undefined;
+		if (!window && !tray && !unlocked && !quitting) app.quit();
+	});
+	void prompt.loadFile(join(__dirname, "password.html"), { query: { mode } }).catch(reportFailure);
+}
+
+ipcMain.handle("cline:launch-password", async (event, values) => {
+	const prompt = passwordWindow;
+	const mode = passwordMode;
+	if (
+		quitting ||
+		!prompt ||
+		event.sender !== prompt.webContents ||
+		!event.senderFrame ||
+		event.senderFrame.parent ||
+		event.senderFrame.url !== `${pathToFileURL(join(__dirname, "password.html")).href}?mode=${mode}`
+	) return "error";
+	if (checkingPassword || Date.now() < retryAt) return "wait";
+	checkingPassword = true;
+	try {
+		if (mode !== "set" && !(await matchesPassword(password, values?.current))) {
+			retryAt = Date.now() + 1250;
+			return "invalid";
+		}
+		if (prompt.isDestroyed() || quitting) return "error";
+		if (mode === "unlock") {
+			unlocked = true;
+			requestOpen();
+		} else if (mode === "remove") {
+			await rm(passwordPath);
+			password = null;
+			requestOpen();
+		} else {
+			const next = values?.next;
+			if (typeof next !== "string" || next.length < 8 || next.length > 256 || !next.trim() || next !== values.repeat) return "invalidNew";
+			password = await writePassword(passwordPath, next);
+			if (chatStartup) unlocked = true;
+		}
+		updateTrayMenu();
+		return "ok";
+	} catch {
+		return "error";
+	} finally {
+		checkingPassword = false;
+	}
+});
 
 async function runTraySmokeTest() {
 	assert.ok(tray, "Tray was not created");
@@ -108,6 +235,58 @@ async function runTraySmokeTest() {
 	tray.emit("click");
 	assert.ok(window.isVisible(), "Tray activation did not restore the window");
 	return { bounds, hidesOnClose: true, restoresOnClick: true };
+}
+
+async function runLaunchSmokeTest() {
+	assert.ok(startsInTray && tray && !window && !backend && !passwordWindow);
+	assert.equal(login.enabled(), false);
+	try {
+		login.set(true);
+		assert.equal(login.enabled(), true);
+	} finally {
+		login.set(false);
+	}
+	assert.equal(login.enabled(), false);
+	const secret = randomBytes(16).toString("hex");
+	const replacement = randomBytes(16).toString("hex");
+	async function submit(values) {
+		const wc = passwordWindow.webContents;
+		if (wc.isLoadingMainFrame()) await once(wc, "did-finish-load");
+		return wc.executeJavaScript(`window.launchPassword.submit(${JSON.stringify(values)})`);
+	}
+	showPassword("set");
+	assert.equal(await submit({ next: secret, repeat: "mismatch" }), "invalidNew");
+	assert.equal(await submit({ next: secret, repeat: secret }), "ok");
+	passwordWindow.destroy();
+	showPassword("change");
+	assert.equal(await submit({ current: secret, next: replacement, repeat: replacement }), "ok");
+	passwordWindow.destroy();
+	password = await readPassword(passwordPath);
+	assert.equal(await matchesPassword(password, secret), false);
+	tray.emit("click");
+	assert.equal(passwordMode, "unlock");
+	assert.equal(await submit({ current: secret }), "invalid");
+	assert.equal(await submit({ current: replacement }), "wait");
+	assert.ok(!window && !backend);
+	passwordWindow.destroy();
+	assert.ok(!window && !backend);
+	await new Promise((resolve) => setTimeout(resolve, 1300));
+	tray.emit("click");
+	assert.equal(await submit({ current: replacement }), "ok");
+	passwordWindow.destroy();
+	await chatStartup;
+	showPassword("remove");
+	assert.equal(await submit({ current: replacement }), "ok");
+	passwordWindow.destroy();
+	assert.equal(await readPassword(passwordPath), null);
+	const result = await runSmokeTest();
+	const trayResult = await runTraySmokeTest();
+	writeFileSync(smokeOutput, JSON.stringify({
+		...result,
+		tray: trayResult,
+		launch: { shortcut: true, trayOnly: true, password: true },
+	}, null, 2));
+	app.quit();
 }
 
 function isAppUrl(rawUrl) {
@@ -273,7 +452,7 @@ ipcMain.handle("cline:native", async (event, command, args) => {
 		case "open_external_url":
 			return openExternal(args?.url);
 		case "relaunch_app":
-			app.relaunch();
+			app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== startupFlag) });
 			app.quit();
 			return;
 		case "quit_app":
@@ -392,9 +571,7 @@ async function measureSettingsSwitch(webContents) {
 	})()`);
 }
 
-async function start() {
-	protocol.handle("cline", serveWeb);
-	timings.electronReady = performance.now() - startedAt;
+async function startChat() {
 	backendEndpoint = startBackend().then((endpoint) => {
 		timings.sidecarReady = performance.now() - startedAt;
 		return endpoint;
@@ -407,7 +584,7 @@ async function start() {
 		height: 700,
 		minWidth: 640,
 		minHeight: 440,
-		show: !smokeOutput || traySmoke,
+		show: !smokeOutput || traySmoke || launchSmoke,
 		title: "Cline Desktop Legacy",
 		autoHideMenuBar: true,
 		icon: iconPath,
@@ -420,7 +597,6 @@ async function start() {
 			offscreen: profileSwitch,
 		},
 	});
-	if (!smokeOutput || traySmoke) setupTray();
 	window.on("close", (event) => {
 		if (quitting || !tray || tray.isDestroyed()) return;
 		event.preventDefault();
@@ -440,7 +616,7 @@ async function start() {
 		timings.pageLoaded = performance.now() - startedAt;
 	});
 	await Promise.all([pageLoaded, backendEndpoint]);
-	if (smokeOutput) {
+	if (smokeOutput && !launchSmoke) {
 		const result = await runSmokeTest();
 		timings.hubChecked = performance.now() - startedAt;
 		const switchTiming = profileSwitch
@@ -465,11 +641,28 @@ async function start() {
 	}
 }
 
+async function start() {
+	protocol.handle("cline", serveWeb);
+	timings.electronReady = performance.now() - startedAt;
+	passwordPath = join(app.getPath("userData"), "launch-password.json");
+	password = await readPassword(passwordPath);
+	const startupFolder = smokeOutput
+		? app.getPath("userData")
+		: join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+	login = loginShortcut(shell, startupFolder, process.execPath, iconPath);
+	if (!smokeOutput || traySmoke || launchSmoke) setupTray();
+	ready = true;
+	if (launchSmoke) await runLaunchSmokeTest();
+	else if (pendingOpen || !startsInTray || !tray) await openChat();
+}
+
 if (!app.requestSingleInstanceLock()) {
 	app.quit();
 } else {
 	mkdirSync(app.getPath("userData"), { recursive: true });
-	app.on("second-instance", showWindow);
+	app.on("second-instance", (_event, argv) => {
+		if (!argv.includes(startupFlag)) requestOpen();
+	});
 	app.on("before-quit", (event) => {
 		if (quitting) return;
 		quitting = true;
@@ -486,19 +679,11 @@ if (!app.requestSingleInstanceLock()) {
 		backend.disconnect();
 	});
 	app.on("will-quit", () => tray?.destroy());
-	app.on("window-all-closed", () => app.quit());
+	app.on("window-all-closed", () => {
+		if (!tray) app.quit();
+	});
 	app
 		.whenReady()
 		.then(start)
-		.catch((error) => {
-			if (smokeOutput) {
-				writeFileSync(
-					smokeOutput,
-					JSON.stringify({ error: error.message }, null, 2),
-				);
-			} else {
-				dialog.showErrorBox("Cline Desktop Legacy", error.message);
-			}
-			app.quit();
-		});
+		.catch(reportFailure);
 }

@@ -101,7 +101,10 @@ try {
 		join(root, "fork/defaults/freellm.json"),
 		join(defaults, "freellm.json"),
 	);
-	for (const name of ["main.cjs", "preload.cjs", "package.json"]) {
+	for (const name of [
+		"main.cjs", "preload.cjs", "package.json", "launch-password.cjs",
+		"login-shortcut.cjs", "password-preload.cjs", "password.html",
+	]) {
 		cpSync(join(legacy, name), join(app, name));
 	}
 	cpSync(join(desktop, "src-tauri/icons/icon.ico"), join(app, "icon.ico"));

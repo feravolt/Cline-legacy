@@ -152,6 +152,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   Delete "$DESKTOP\Cline Desktop Legacy.lnk"
   Delete "$SMPROGRAMS\Cline Desktop Legacy.lnk"
+  Delete "$SMSTARTUP\Cline Desktop Legacy (autostart).lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   RMDir "$INSTDIR"
 SectionEnd

@@ -29,6 +29,8 @@
 
 [0014](0014-windows-tray-and-question-timeout.patch) добавляет в `0.0.51-legacy.8` нативный трей Electron и переносит исправление тайм-аута вопроса из PR [cline/cline#15893](https://github.com/cline/cline/pull/15893). Применяется после 0013 командой `git apply`.
 
+[0015](0015-windows-tray-autostart-and-launch-password.patch) добавляет в `0.0.51-legacy.9` автозапуск в трей при входе в Windows и необязательный пароль открытия. Применяется после 0014 командой `git apply`.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn
