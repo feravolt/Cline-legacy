@@ -50,9 +50,9 @@ jobs:
       - name: Test Codex quota and provider catalog
         working-directory: apps/examples/desktop-app
         run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx webview/components/views/settings/provider-list-view.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts
-      - name: Test both chat usage indicators
+      - name: Test chat usage indicators and prompt history
         working-directory: apps/examples/desktop-app
-        run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'keeps context usage next to the independent Codex account quota' --config vitest.config.ts
+        run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'prompt history|keeps context usage next to the independent Codex account quota' --config vitest.config.ts
       - run: bun -F '@cline/code' build:web
       - name: Test ask-question activity and expiry
         working-directory: apps/examples/desktop-app

@@ -1,0 +1,362 @@
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+index 5a44b9c..898a3d0 100644
+--- a/.github/workflows/legacy-windows.yml
++++ b/.github/workflows/legacy-windows.yml
+@@ -50,9 +50,9 @@ jobs:
+       - name: Test Codex quota and provider catalog
+         working-directory: apps/examples/desktop-app
+         run: bunx vitest run webview/components/views/settings/codex-usage-panel.test.tsx webview/components/views/settings/provider-list-view.test.tsx sidecar/codex-usage.test.ts --config vitest.config.ts
+-      - name: Test both chat usage indicators
++      - name: Test chat usage indicators and prompt history
+         working-directory: apps/examples/desktop-app
+-        run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'keeps context usage next to the independent Codex account quota' --config vitest.config.ts
++        run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'prompt history|keeps context usage next to the independent Codex account quota' --config vitest.config.ts
+       - run: bun -F '@cline/code' build:web
+       - name: Test ask-question activity and expiry
+         working-directory: apps/examples/desktop-app
+diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
+index 820ba91..0ec1f1a 100644
+--- a/apps/examples/desktop-app/legacy/CHANGELOG.md
++++ b/apps/examples/desktop-app/legacy/CHANGELOG.md
+@@ -2,6 +2,7 @@
+ 
+ ## 0.0.51-legacy.10
+ 
++- Стрелки ↑ и ↓ в начале поля ввода позволяют подставить текст ранее отправленных сообщений текущего чата и вернуться к черновику.
+ - Общие настройки: выбор Windows PowerShell, CMD или PowerShell 7 для новых локальных чатов.
+ - Пароль запуска теперь можно настроить и в общем окне настроек, не открывая меню трея.
+ - Перенесли исправления `cline/cline#15890` и `cline/cline#15949`: повторный запрос больше не меняет своё место в очереди; потоковые фрагменты одного вызова инструмента лучше сопоставляются между собой.
+diff --git a/apps/examples/desktop-app/legacy/README.md b/apps/examples/desktop-app/legacy/README.md
+index d24d3e4..82e5451 100644
+--- a/apps/examples/desktop-app/legacy/README.md
++++ b/apps/examples/desktop-app/legacy/README.md
+@@ -24,6 +24,8 @@ NSIS устанавливает приложение для текущего п
+ 
+ В **Настройки → Оболочка для команд агента** выберите Windows PowerShell (`powershell.exe`, по умолчанию), PowerShell 7 (`pwsh.exe`, устанавливается отдельно) или командную строку (`cmd.exe`). Выбор сохраняется в профиле и применяется к новым локальным чатам без перезапуска приложения. PowerShell 7 доступен, если `pwsh.exe` найден в стандартной папке установки или в `PATH`. Если ранее выбранный PowerShell 7 больше не найден, новые чаты используют Windows PowerShell. Старая переменная `CLINE_LEGACY_SHELL=cmd` задаёт начальный вариант, пока пользователь ничего не выбрал в настройках. Оба PowerShell запускаются без профиля и получают команды через UTF-8 stdin; вывод внешних утилит в CMD зависит от их кодовой страницы.
+ 
++В пустом поле ввода или с курсором в самом начале нажмите **↑**, чтобы подставить текст предыдущего сообщения из текущего чата. **↓** возвращает к более новым сообщениям и затем к черновику. Стрелки ничего не отправляют, вложения из истории не подставляются.
++
+ [Исследование производительности](PERFORMANCE.md) и сценарий замеров входят в исходники.
+ 
+ ## Сборка
+diff --git a/apps/examples/desktop-app/webview/app/page.tsx b/apps/examples/desktop-app/webview/app/page.tsx
+index f73c96f..b90b243 100644
+--- a/apps/examples/desktop-app/webview/app/page.tsx
++++ b/apps/examples/desktop-app/webview/app/page.tsx
+@@ -10,6 +10,7 @@ import {
+ 	Activity,
+ 	useCallback,
+ 	useEffect,
++	useLayoutEffect,
+ 	useMemo,
+ 	useReducer,
+ 	useRef,
+@@ -1608,6 +1609,11 @@ function ChatThreadPane({
+ 		abort,
+ 		hydrateSession,
+ 	} = useChatSession(environmentId);
++	const messagesRef = useRef(messages);
++	useLayoutEffect(() => {
++		messagesRef.current = messages;
++	}, [messages]);
++	const getHistoryMessages = useCallback(() => messagesRef.current, []);
+ 	// Bind the runtime session to the thread so deleting it elsewhere (e.g.
+ 	// the sidebar) can close this pane even when it was not opened from history.
+ 	useEffect(() => {
+@@ -3325,6 +3331,7 @@ function ChatThreadPane({
+ 			mode={config.mode}
+ 			promptsInQueue={promptsInQueue}
+ 			promptDraft={promptDraft}
++			getHistoryMessages={getHistoryMessages}
+ 			provider={config.provider}
+ 			reasoningEffort={config.reasoningEffort}
+ 			status={status}
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.test.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.test.tsx
+index 961cdda..c398d79 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.test.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.test.tsx
+@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { WorkspaceProvider } from "@/contexts/workspace-context";
+ import { getInitialChatConfig } from "@/hooks/chat-session/constants";
+ import { PromptDraftCache, usePromptDraft } from "@/hooks/use-prompt-draft";
+-import type { ChatSessionStatus } from "@/lib/chat-schema";
++import type { ChatMessage, ChatSessionStatus } from "@/lib/chat-schema";
+ import { desktopClient } from "@/lib/desktop-client";
+ import {
+ 	MODEL_SELECTION_STORAGE_KEY,
+@@ -212,6 +212,7 @@ async function renderVoiceComposer({
+ 	sessionId,
+ 	strictMode = false,
+ 	cloudHandoffAvailable = false,
++	getHistoryMessages,
+ }: {
+ 	attachments?: Parameters<typeof ChatInputBar>[0]["attachments"];
+ 	model?: string;
+@@ -229,6 +230,7 @@ async function renderVoiceComposer({
+ 	sessionId?: string;
+ 	strictMode?: boolean;
+ 	cloudHandoffAvailable?: boolean;
++	getHistoryMessages?: () => ChatMessage[];
+ } = {}) {
+ 	const Wrapper = strictMode ? StrictMode : Fragment;
+ 	await act(async () => {
+@@ -243,6 +245,7 @@ async function renderVoiceComposer({
+ 						cloudHandoffAvailable={cloudHandoffAvailable}
+ 						executionTarget={executionTarget}
+ 						sessionId={sessionId}
++						getHistoryMessages={getHistoryMessages}
+ 						attachments={attachments}
+ 						gitBranch="main"
+ 						hasRunningAgents={hasRunningAgents}
+@@ -331,6 +334,96 @@ function DraftComposer({
+ 	);
+ }
+ 
++describe("ChatInputBar prompt history", () => {
++	const sessionId = "session-a";
++	const messages: ChatMessage[] = [
++		{ id: "1", sessionId, role: "user", createdAt: 1, content: "Older prompt" },
++		{ id: "2", sessionId, role: "assistant", createdAt: 2, content: "Reply" },
++		{
++			id: "3",
++			sessionId,
++			role: "user",
++			createdAt: 3,
++			content: "Latest prompt\nSecond line\n<mode_notice>Hidden</mode_notice>",
++		},
++		{
++			id: "4",
++			sessionId: "session-b",
++			role: "user",
++			createdAt: 4,
++			content: "Other chat",
++		},
++	];
++
++	async function press(field: HTMLTextAreaElement, key: string, init?: KeyboardEventInit) {
++		const event = new KeyboardEvent("keydown", {
++			bubbles: true,
++			cancelable: true,
++			key,
++			...init,
++		});
++		await act(async () => field.dispatchEvent(event));
++		return event.defaultPrevented;
++	}
++
++	it("recalls only this chat's prompts and restores the draft without sending", async () => {
++		const onSend = vi.fn();
++		const onPromptInputChange = vi.fn();
++		const getHistoryMessages = vi.fn(() => messages);
++		await renderVoiceComposer({
++			sessionId,
++			prompt: "My draft",
++			getHistoryMessages,
++			onSend,
++			onPromptInputChange,
++		});
++		const field = container.querySelector("textarea")!;
++		field.setSelectionRange(0, 0);
++		expect(await press(field, "ArrowDown")).toBe(false);
++		expect(await press(field, "ArrowUp")).toBe(true);
++		expect(field.value).toBe("Latest prompt\nSecond line");
++		expect(field.selectionStart).toBe(0);
++		await press(field, "ArrowUp");
++		await press(field, "ArrowUp");
++		expect(field.value).toBe("Older prompt");
++		await press(field, "ArrowDown");
++		expect(field.value).toBe("Latest prompt\nSecond line");
++		await press(field, "ArrowDown");
++		expect(field.value).toBe("My draft");
++		expect(getHistoryMessages).toHaveBeenCalledTimes(1);
++		expect(onSend).not.toHaveBeenCalled();
++		expect(onPromptInputChange).not.toHaveBeenCalled();
++	});
++
++	it("leaves caret movement, selection and IME alone and sends edited recalled text only on Enter", async () => {
++		const onSend = vi.fn();
++		await renderVoiceComposer({
++			sessionId,
++			prompt: "My draft\nAnother line",
++			getHistoryMessages: () => messages,
++			onSend,
++		});
++		const field = container.querySelector("textarea")!;
++		field.setSelectionRange(12, 12);
++		expect(await press(field, "ArrowUp")).toBe(false);
++		field.setSelectionRange(0, 1);
++		expect(await press(field, "ArrowUp")).toBe(false);
++		field.setSelectionRange(0, 0);
++		expect(await press(field, "ArrowUp", { shiftKey: true })).toBe(false);
++		expect(await press(field, "ArrowUp", { isComposing: true })).toBe(false);
++		expect(await press(field, "ArrowUp")).toBe(true);
++		await act(async () => {
++			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, "Edited prompt");
++			field.dispatchEvent(new Event("input", { bubbles: true }));
++		});
++		field.setSelectionRange(0, 0);
++		expect(await press(field, "ArrowDown")).toBe(false);
++		expect(onSend).not.toHaveBeenCalled();
++		await press(field, "Enter");
++		expect(onSend).toHaveBeenCalledExactlyOnceWith("Edited prompt");
++	});
++});
++
+ describe("ChatInputBar draft navigation", () => {
+ 	it("restores a failed send after the real composer acknowledges the external clear", async () => {
+ 		const drafts = new PromptDraftCache([
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
+index 4fa8b3f..c913d9e 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
+@@ -33,7 +33,16 @@ import {
+ 	Plus,
+ 	X,
+ } from "lucide-react";
+-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
++import {
++	memo,
++	type KeyboardEvent,
++	useCallback,
++	useEffect,
++	useLayoutEffect,
++	useMemo,
++	useRef,
++	useState,
++} from "react";
+ import { SpeechInput } from "@/components/ai-elements/speech-input";
+ import { CodexUsagePanel } from "@/components/views/settings/codex-usage-panel";
+ import {
+@@ -47,7 +56,11 @@ import { Spinner } from "@/components/ui/spinner";
+ import { useWorkspace } from "@/contexts/workspace-context";
+ import type { PromptInQueue } from "@/hooks/chat-session/types";
+ import { toast } from "@/hooks/use-toast";
+-import type { ChatSessionConfig, ChatSessionStatus } from "@/lib/chat-schema";
++import type {
++	ChatMessage,
++	ChatSessionConfig,
++	ChatSessionStatus,
++} from "@/lib/chat-schema";
+ import { imageFilesFromClipboard } from "@/lib/clipboard-images";
+ import { cloudRepositoryLabel } from "@/lib/cloud-repositories";
+ import {
+@@ -346,6 +359,7 @@ type ChatInputBarProps = {
+ 	cloudBranch?: string;
+ 	hasActiveSession?: boolean;
+ 	promptDraft: PromptDraft;
++	getHistoryMessages?: () => readonly ChatMessage[];
+ 	onPromptInputChange: (value: string) => void;
+ 	onProviderChange: (provider: string) => void;
+ 	onModelChange: (model: string) => void;
+@@ -405,6 +419,7 @@ function ChatInputBarImpl({
+ 	cloudBranch,
+ 	hasActiveSession = false,
+ 	promptDraft,
++	getHistoryMessages,
+ 	onPromptInputChange,
+ 	onProviderChange,
+ 	onModelChange,
+@@ -456,6 +471,18 @@ function ChatInputBarImpl({
+ 	const latestDraftVersionRef = useRef(promptDraft.version);
+ 	latestDraftVersionRef.current = promptDraft.version;
+ 	const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
++	const promptHistoryRef = useRef<{
++		draft: string;
++		entries: string[];
++		index: number;
++	} | null>(null);
++	const resetHistoryCaretRef = useRef(false);
++	useLayoutEffect(() => {
++		if (resetHistoryCaretRef.current) {
++			resetHistoryCaretRef.current = false;
++			promptInputRef.current?.setSelectionRange(0, 0);
++		}
++	}, [promptInput]);
+ 	// The sidebar's "New" action asks the prompt input to grab focus through a
+ 	// window event (see lib/prompt-input-focus.ts).
+ 	useEffect(
+@@ -475,10 +502,14 @@ function ChatInputBarImpl({
+ 	const transcriptionGenerationRef = useRef(0);
+ 	const transcriptionTargetIdentityRef = useRef("unconfigured");
+ 	const setPromptInput = useCallback(
+-		(value: string) => {
++		(value: string, previewHistory = false) => {
+ 			promptInputValueRef.current = value;
+ 			setPromptInputState(value);
+-			onPromptInputChange(value);
++			if (!previewHistory) {
++				promptHistoryRef.current = null;
++				resetHistoryCaretRef.current = false;
++				onPromptInputChange(value);
++			}
+ 		},
+ 		[onPromptInputChange],
+ 	);
+@@ -666,6 +697,57 @@ function ChatInputBarImpl({
+ 	);
+ 	const [promptInputFocused, setPromptInputFocused] = useState(false);
+ 	const [cursorIndex, setCursorIndex] = useState(() => promptInput.length);
++	function browsePromptHistory(event: KeyboardEvent<HTMLTextAreaElement>) {
++		const { key, currentTarget: field } = event;
++		if (
++			(key !== "ArrowUp" && key !== "ArrowDown") ||
++			event.shiftKey ||
++			event.ctrlKey ||
++			event.metaKey ||
++			event.altKey ||
++			field.readOnly ||
++			field.selectionStart !== 0 ||
++			field.selectionEnd !== 0
++		) {
++			return;
++		}
++
++		let history = promptHistoryRef.current;
++		if (!history) {
++			if (key !== "ArrowUp" || !sessionId || !getHistoryMessages) return;
++			// Take a snapshot on demand so streaming does not rerender the composer.
++			const entries: string[] = [];
++			for (const message of getHistoryMessages()) {
++				if (
++					message.role !== "user" ||
++					message.meta?.userRunSpan === 0 ||
++					(message.sessionId && message.sessionId !== sessionId)
++				) {
++					continue;
++				}
++				const text = formatDisplayUserInput(message.content).replace(
++					/\r\n?/g,
++					"\n",
++				);
++				if (text) entries.push(text);
++			}
++			if (entries.length === 0) return;
++			history = { entries, draft: field.value, index: entries.length };
++			promptHistoryRef.current = history;
++		}
++
++		event.preventDefault();
++		if (key === "ArrowUp" && history.index === 0) return true;
++		history.index += key === "ArrowUp" ? -1 : 1;
++		const next = history.entries[history.index];
++		if (next === undefined) promptHistoryRef.current = null;
++		const value = next ?? history.draft;
++		resetHistoryCaretRef.current = field.value !== value;
++		setCursorIndex(0);
++		// Browsing must not replace the saved draft if the user switches chats.
++		setPromptInput(value, true);
++		return true;
++	}
+ 	// Mention/slash detection is derived synchronously from the input +
+ 	// cursor. Deriving (rather than syncing through effects) keeps a keystroke
+ 	// at a single render commit; only an explicit Escape dismissal is state.
+@@ -1486,6 +1568,9 @@ function ChatInputBarImpl({
+ 									setDismissedMentionKey(mentionKey);
+ 									return;
+ 								}
++								if (!slashOpen && !mentionOpen && browsePromptHistory(e)) {
++									return;
++								}
+ 								if (e.key === "Escape" && canAbort) {
+ 									e.preventDefault();
+ 									onAbort();

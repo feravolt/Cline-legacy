@@ -33,7 +33,16 @@ import {
 	Plus,
 	X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type KeyboardEvent,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { SpeechInput } from "@/components/ai-elements/speech-input";
 import { CodexUsagePanel } from "@/components/views/settings/codex-usage-panel";
 import {
@@ -47,7 +56,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { useWorkspace } from "@/contexts/workspace-context";
 import type { PromptInQueue } from "@/hooks/chat-session/types";
 import { toast } from "@/hooks/use-toast";
-import type { ChatSessionConfig, ChatSessionStatus } from "@/lib/chat-schema";
+import type {
+	ChatMessage,
+	ChatSessionConfig,
+	ChatSessionStatus,
+} from "@/lib/chat-schema";
 import { imageFilesFromClipboard } from "@/lib/clipboard-images";
 import { cloudRepositoryLabel } from "@/lib/cloud-repositories";
 import {
@@ -346,6 +359,7 @@ type ChatInputBarProps = {
 	cloudBranch?: string;
 	hasActiveSession?: boolean;
 	promptDraft: PromptDraft;
+	getHistoryMessages?: () => readonly ChatMessage[];
 	onPromptInputChange: (value: string) => void;
 	onProviderChange: (provider: string) => void;
 	onModelChange: (model: string) => void;
@@ -405,6 +419,7 @@ function ChatInputBarImpl({
 	cloudBranch,
 	hasActiveSession = false,
 	promptDraft,
+	getHistoryMessages,
 	onPromptInputChange,
 	onProviderChange,
 	onModelChange,
@@ -456,6 +471,18 @@ function ChatInputBarImpl({
 	const latestDraftVersionRef = useRef(promptDraft.version);
 	latestDraftVersionRef.current = promptDraft.version;
 	const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
+	const promptHistoryRef = useRef<{
+		draft: string;
+		entries: string[];
+		index: number;
+	} | null>(null);
+	const resetHistoryCaretRef = useRef(false);
+	useLayoutEffect(() => {
+		if (resetHistoryCaretRef.current) {
+			resetHistoryCaretRef.current = false;
+			promptInputRef.current?.setSelectionRange(0, 0);
+		}
+	}, [promptInput]);
 	// The sidebar's "New" action asks the prompt input to grab focus through a
 	// window event (see lib/prompt-input-focus.ts).
 	useEffect(
@@ -475,10 +502,14 @@ function ChatInputBarImpl({
 	const transcriptionGenerationRef = useRef(0);
 	const transcriptionTargetIdentityRef = useRef("unconfigured");
 	const setPromptInput = useCallback(
-		(value: string) => {
+		(value: string, previewHistory = false) => {
 			promptInputValueRef.current = value;
 			setPromptInputState(value);
-			onPromptInputChange(value);
+			if (!previewHistory) {
+				promptHistoryRef.current = null;
+				resetHistoryCaretRef.current = false;
+				onPromptInputChange(value);
+			}
 		},
 		[onPromptInputChange],
 	);
@@ -666,6 +697,57 @@ function ChatInputBarImpl({
 	);
 	const [promptInputFocused, setPromptInputFocused] = useState(false);
 	const [cursorIndex, setCursorIndex] = useState(() => promptInput.length);
+	function browsePromptHistory(event: KeyboardEvent<HTMLTextAreaElement>) {
+		const { key, currentTarget: field } = event;
+		if (
+			(key !== "ArrowUp" && key !== "ArrowDown") ||
+			event.shiftKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.altKey ||
+			field.readOnly ||
+			field.selectionStart !== 0 ||
+			field.selectionEnd !== 0
+		) {
+			return;
+		}
+
+		let history = promptHistoryRef.current;
+		if (!history) {
+			if (key !== "ArrowUp" || !sessionId || !getHistoryMessages) return;
+			// Take a snapshot on demand so streaming does not rerender the composer.
+			const entries: string[] = [];
+			for (const message of getHistoryMessages()) {
+				if (
+					message.role !== "user" ||
+					message.meta?.userRunSpan === 0 ||
+					(message.sessionId && message.sessionId !== sessionId)
+				) {
+					continue;
+				}
+				const text = formatDisplayUserInput(message.content).replace(
+					/\r\n?/g,
+					"\n",
+				);
+				if (text) entries.push(text);
+			}
+			if (entries.length === 0) return;
+			history = { entries, draft: field.value, index: entries.length };
+			promptHistoryRef.current = history;
+		}
+
+		event.preventDefault();
+		if (key === "ArrowUp" && history.index === 0) return true;
+		history.index += key === "ArrowUp" ? -1 : 1;
+		const next = history.entries[history.index];
+		if (next === undefined) promptHistoryRef.current = null;
+		const value = next ?? history.draft;
+		resetHistoryCaretRef.current = field.value !== value;
+		setCursorIndex(0);
+		// Browsing must not replace the saved draft if the user switches chats.
+		setPromptInput(value, true);
+		return true;
+	}
 	// Mention/slash detection is derived synchronously from the input +
 	// cursor. Deriving (rather than syncing through effects) keeps a keystroke
 	// at a single render commit; only an explicit Escape dismissal is state.
@@ -1484,6 +1566,9 @@ function ChatInputBarImpl({
 								if (mentionOpen && e.key === "Escape") {
 									e.preventDefault();
 									setDismissedMentionKey(mentionKey);
+									return;
+								}
+								if (!slashOpen && !mentionOpen && browsePromptHistory(e)) {
 									return;
 								}
 								if (e.key === "Escape" && canAbort) {
