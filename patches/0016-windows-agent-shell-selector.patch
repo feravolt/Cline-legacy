@@ -1,0 +1,1213 @@
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+index 865ea7d..5a44b9c 100644
+--- a/.github/workflows/legacy-windows.yml
++++ b/.github/workflows/legacy-windows.yml
+@@ -36,8 +36,14 @@ jobs:
+           Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
+       - run: bun install --frozen-lockfile
+       - run: bun run build:sdk
+-      - name: Test launch password storage
+-        run: node --test apps/examples/desktop-app/legacy/launch-password.test.cjs
++      - name: Test Legacy launch password and command shell
++        run: node --test apps/examples/desktop-app/legacy/launch-password.test.cjs apps/examples/desktop-app/legacy/legacy-shell.test.mts
++      - name: Test command shell selection at the agent boundary
++        working-directory: sdk/packages/core
++        run: bunx vitest run src/extensions/tools/shell-contract.test.ts src/runtime/turn-queue/pending-prompt-service.test.ts --config vitest.config.ts
++      - name: Test streamed tool call correlation
++        working-directory: sdk/packages/agents
++        run: bunx vitest run src/agent-runtime.test.ts
+       - name: Test the managed FreeLLM catalog
+         working-directory: sdk/packages/core
+         run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
+@@ -50,7 +56,7 @@ jobs:
+       - run: bun -F '@cline/code' build:web
+       - name: Test ask-question activity and expiry
+         working-directory: apps/examples/desktop-app
+-        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx --config vitest.config.ts
++        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
+       - name: Test composing an answer
+         working-directory: sdk/packages/ui
+         run: bunx vitest run tests/agent-ask-question.test.tsx
+diff --git a/AGENTS.md b/AGENTS.md
+index e29960b..bf0e47f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,6 +5,7 @@ This is the **Cline** monorepo. Toolchain is **Bun 1.4.2** (package manager + ta
+ - Keep the numbered source patches and their descriptions in `patches/`. Do not rebuild Chromium/Electron Legacy: use the published, SHA-256-pinned x64 runtime. Build only Cline's SDK, UI, sidecar/Hub and NSIS installer.
+ - Build on modern Windows using `.github/workflows/legacy-windows.yml` or the Legacy README. Run the workflow's quota and BYOK tests from `apps/examples/desktop-app` after `bun run build:sdk`. Publish verified Windows assets and SHA-256 as regular releases, not prereleases.
+ - Validate on the target with `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`; this uses a separate profile. For actual Codex quota and generation, sign in from Providers and verify the chat ring with the user's account; never bundle or log credentials. FreeLLM availability changes and is subject to gateway limits.
++- Legacy shell and launch password are in general Settings; the password is also in the tray menu. Use `--profile-switch` to verify both settings are visible and enabled, and a separate `--start-in-tray --launch-test` smoke run to exercise the password lifecycle.
+ 
+ Don't add `.changeset/` files or other per-PR changelog entries; changesets aren't used here. Release notes are written into the relevant `CHANGELOG.md` at release time.
+ 
+diff --git a/README.md b/README.md
+index 2fc8ebd..73bc71f 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@
+ - **ChatGPT Subscription (Codex)** — вход через браузер. Цветной индикатор рядом с кружком контекста показывает остаток общей квоты аккаунта и обновляется автоматически. По нажатию видны окна квоты и время сброса.
+ - **FreeLLM** — ERNIE 5.5 Flash Preview (1), Nemotron 3.5 Super VL (2) и Nemotron 3 Ultra 550B A55B (3) через Kilo Gateway, в порядке Intelligence Index. Аккаунт и ключ не нужны. Общий лимит — 200 запросов в час на IP, запросы обрабатываются в облаке.
+ - **Автокомпакт** — по умолчанию 90 000 токенов до компакта, лимит ввода 120 000, до 40 последних сообщений.
+-- **Команды агента** — Windows PowerShell по умолчанию, CMD через `CLINE_LEGACY_SHELL=cmd`.
++- **Команды агента** — выбор Windows PowerShell, PowerShell 7 или CMD в общих настройках Legacy.
+ - **Установка** для текущего пользователя, с опциональным ярлыком на рабочем столе. Профиль — `%APPDATA%\Cline Desktop Legacy`.
+ 
+ Windows 7 SP1, 8 и 8.1 — целевые ОС. Запуск предыдущей версии `0.0.51-legacy.4` подтверждён на Windows Embedded 8.1 x64 с Core 2 Duo P9700. Сведения о проверке нового установщика — в описании релиза.
+diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
+index 3130293..820ba91 100644
+--- a/apps/examples/desktop-app/legacy/CHANGELOG.md
++++ b/apps/examples/desktop-app/legacy/CHANGELOG.md
+@@ -1,5 +1,11 @@
+ # Cline Legacy
+ 
++## 0.0.51-legacy.10
++
++- Общие настройки: выбор Windows PowerShell, CMD или PowerShell 7 для новых локальных чатов.
++- Пароль запуска теперь можно настроить и в общем окне настроек, не открывая меню трея.
++- Перенесли исправления `cline/cline#15890` и `cline/cline#15949`: повторный запрос больше не меняет своё место в очереди; потоковые фрагменты одного вызова инструмента лучше сопоставляются между собой.
++
+ ## 0.0.51-legacy.9
+ 
+ - Меню трея: автозапуск при входе в Windows. Окно, sidecar и Hub не запускаются до открытия Cline.
+diff --git a/apps/examples/desktop-app/legacy/README.md b/apps/examples/desktop-app/legacy/README.md
+index dab489f..d24d3e4 100644
+--- a/apps/examples/desktop-app/legacy/README.md
++++ b/apps/examples/desktop-app/legacy/README.md
+@@ -1,4 +1,4 @@
+-# Cline Legacy 0.0.51-legacy.9
++# Cline Legacy 0.0.51-legacy.10
+ 
+ Неофициальная сборка Cline Desktop для 64-битных Windows 7 SP1, 8 и 8.1. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, 2 ядра, SSE4.1). Интерфейс и SDK взяты из тега `desktop-v0.0.51`; также влиты последующие коммиты официального `main` до `fa6a345` включительно.
+ 
+@@ -10,6 +10,8 @@ NSIS устанавливает приложение для текущего п
+ 
+ Щёлкните правой кнопкой по значку в трее. **Автозапуск в трей** создаёт ярлык для текущего пользователя Windows: при следующем входе появится только значок, без окна и запуска Hub. Снимите галочку, чтобы удалить ярлык. **Установить пароль запуска…** включает проверку перед первым открытием чата после полного выхода из Cline. Изменение и снятие требуют текущий пароль. Оба параметра изначально выключены. Пароль не шифрует профиль и не защищает от человека, имеющего доступ к файлам вашей учётной записи Windows. На диске хранится только хеш с солью; не используйте пароль Windows или другого аккаунта.
+ 
++Пароль также можно установить, изменить или снять в **Настройки → Пароль запуска**, не открывая меню трея.
++
+ Русский интерфейс включён по умолчанию. В настройках можно переключиться на English. Автокомпакт включён по умолчанию, порог составляет 90 000 токенов, лимит ввода — 120 000, сохраняется до 40 последних сообщений с учётом бюджета модели. Полная история остаётся на диске.
+ 
+ В начале раздела BYOK блок «Бесплатные модели» показывает ERNIE 5.5 Flash Preview (1), Nemotron 3.5 Super VL (2) и Nemotron 3 Ultra 550B A55B (3). Порядок основан на подтверждённых оценках Artificial Analysis Intelligence Index (31, 14 и 12) среди моделей с поддержкой инструментов в анонимном каталоге Kilo Gateway на 2 декабря 2026 года. Доступность отдельных моделей меняется; у шлюза общий лимит 200 запросов в час на IP. Запросы уходят в облако и могут журналироваться. Бесплатный endpoint NVIDIA предназначен для пробного использования, без личных или конфиденциальных данных. [Методика и оценки](https://artificialanalysis.ai/models/releases) · [Условия доступа Kilo](https://kilo.ai/docs/gateway/models-and-providers)
+@@ -20,7 +22,7 @@ NSIS устанавливает приложение для текущего п
+ 
+ В настройках провайдеров выберите **ChatGPT Subscription (Codex)** и войдите через браузер. В локальном чате обычный кружок показывает заполнение контекста, а цветной индикатор **Codex** рядом — наименьший остаток среди общих окон квоты аккаунта. Он запрашивает данные после ответа и раз в минуту. По нажатию видны время последней проверки, время сброса и отдельные лимиты моделей. Прочерк означает, что квота неизвестна; `0%` означает, что она исчерпана.
+ 
+-Агент использует штатный Windows PowerShell без загрузки профиля. Команды передаются через UTF-8 stdin. Для CMD задайте `CLINE_LEGACY_SHELL=cmd` в окружении до запуска приложения и его Hub. При смене окружения завершите приложение и его Hub, чтобы новый сеанс получил настройку. Команду для CMD окружает внешняя пара кавычек, а внутренние кавычки передаются без экранирования Node. Для русскоязычного вывода на старых системах используйте PowerShell с UTF-8. Вывод внешних утилит в CMD зависит от их кодовой страницы.
++В **Настройки → Оболочка для команд агента** выберите Windows PowerShell (`powershell.exe`, по умолчанию), PowerShell 7 (`pwsh.exe`, устанавливается отдельно) или командную строку (`cmd.exe`). Выбор сохраняется в профиле и применяется к новым локальным чатам без перезапуска приложения. PowerShell 7 доступен, если `pwsh.exe` найден в стандартной папке установки или в `PATH`. Если ранее выбранный PowerShell 7 больше не найден, новые чаты используют Windows PowerShell. Старая переменная `CLINE_LEGACY_SHELL=cmd` задаёт начальный вариант, пока пользователь ничего не выбрал в настройках. Оба PowerShell запускаются без профиля и получают команды через UTF-8 stdin; вывод внешних утилит в CMD зависит от их кодовой страницы.
+ 
+ [Исследование производительности](PERFORMANCE.md) и сценарий замеров входят в исходники.
+ 
+@@ -38,7 +40,7 @@ bun -F @cline/code build:web
+ bun apps/examples/desktop-app/legacy/package.mts C:\Build\ElectronLegacy C:\Build\NSIS\makensis.exe ..\dist
+ ```
+ 
+-Результат — `Cline_0.0.51-legacy.9_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
++Результат — `Cline_0.0.51-legacy.10_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
+ 
+ Для нативного Electron с профилем Penryn соберите x86-проверку SSE4.1 из `penryn-cpu-check.c`. Из x86 Native Tools Prompt выполните в этой папке:
+ 
+diff --git a/apps/examples/desktop-app/legacy/legacy-shell.test.mts b/apps/examples/desktop-app/legacy/legacy-shell.test.mts
+new file mode 100644
+index 0000000..f13ab1c
+--- /dev/null
++++ b/apps/examples/desktop-app/legacy/legacy-shell.test.mts
+@@ -0,0 +1,98 @@
++import assert from "node:assert/strict";
++import { spawnSync } from "node:child_process";
++import {
++	mkdirSync,
++	mkdtempSync,
++	readdirSync,
++	rmSync,
++	writeFileSync,
++} from "node:fs";
++import { tmpdir } from "node:os";
++import { basename, join } from "node:path";
++import { test } from "node:test";
++import {
++	getLegacyAgentShell,
++	getLegacyShellSettings,
++	setLegacyShellPreference,
++} from "../../../../sdk/packages/core/src/services/legacy-shell.ts";
++import { getShellInvocation } from "../../../../sdk/packages/shared/src/parse/shell.ts";
++
++function runCommand(shell: string, command: string, cwd: string): string {
++	const invocation = getShellInvocation(shell, command);
++	const result = spawnSync(invocation.executable, invocation.args, {
++		cwd,
++		input: invocation.input,
++		encoding: "utf8",
++		windowsHide: true,
++		windowsVerbatimArguments: invocation.windowsVerbatimArguments,
++		timeout: 10_000,
++	});
++	assert.equal(result.error, undefined);
++	assert.equal(result.status, 0, result.stderr);
++	return result.stdout.trim();
++}
++
++test("Legacy settings persist and select the shell used for commands", { skip: process.platform !== "win32" }, (t) => {
++	const root = mkdtempSync(join(tmpdir(), "cline-legacy-shell-"));
++	t.after(() => rmSync(root, { recursive: true, force: true }));
++	const env = {
++		CLINE_DATA_DIR: join(root, "profile", "data"),
++		CLINE_LEGACY_RUNTIME_ROOT: root,
++		ProgramFiles: root,
++		SystemRoot: process.env.SystemRoot,
++		PATH: ".;relative;C:relative",
++	};
++	assert.equal(getLegacyAgentShell({ ...env, CLINE_LEGACY_RUNTIME_ROOT: "" }), undefined);
++	assert.deepEqual(getLegacyShellSettings(env), {
++		selected: "powershell", available: ["powershell", "cmd"],
++	});
++	assert.equal(getLegacyShellSettings({ ...env, CLINE_LEGACY_SHELL: "CMD" }).selected, "cmd");
++	assert.throws(() => setLegacyShellPreference("pwsh", env), /unavailable/);
++	assert.throws(() => setLegacyShellPreference("something.exe", env), /unavailable/);
++
++	function checkCommand(shellName: string, command: string) {
++		const shell = getLegacyAgentShell(env);
++		assert.ok(shell);
++		assert.equal(basename(shell), shellName);
++		assert.equal(runCommand(shell, command, root), "shell-ok");
++	}
++
++	checkCommand("powershell.exe", "Write-Output 'shell-ok'");
++	assert.equal(setLegacyShellPreference("cmd", env).selected, "cmd");
++	assert.equal(getLegacyShellSettings({ ...env }).selected, "cmd");
++	checkCommand("cmd.exe", "echo shell-ok");
++
++	const dir = join(root, "PowerShell", "7");
++	mkdirSync(dir, { recursive: true });
++	const pwsh = join(dir, "pwsh.exe");
++	// Test discovery and fallback without installing or running a different PowerShell.
++	writeFileSync(pwsh, "");
++	assert.equal(setLegacyShellPreference("pwsh", env).selected, "pwsh");
++	assert.equal(getLegacyAgentShell(env), pwsh);
++	assert.equal(getLegacyAgentShell({ ...env, ProgramFiles: "", PATH: `"${dir}"` }), pwsh);
++	rmSync(pwsh);
++	assert.equal(getLegacyShellSettings(env).selected, "pwsh");
++	checkCommand("powershell.exe", "Write-Output 'shell-ok'");
++	setLegacyShellPreference("powershell", { ...env, CLINE_LEGACY_SHELL: "cmd" });
++	assert.deepEqual(readdirSync(env.CLINE_DATA_DIR), ["legacy-shell.txt"]);
++	assert.equal(getLegacyShellSettings({ ...env, CLINE_LEGACY_SHELL: "cmd" }).selected, "powershell");
++});
++
++test("Legacy executes a command in PowerShell 7 when installed", { skip: process.platform !== "win32" }, (t) => {
++	const root = mkdtempSync(join(tmpdir(), "cline-legacy-shell-"));
++	t.after(() => rmSync(root, { recursive: true, force: true }));
++	const env = {
++		...process.env,
++		CLINE_DATA_DIR: root,
++		CLINE_LEGACY_RUNTIME_ROOT: root,
++	};
++	if (!getLegacyShellSettings(env).available.includes("pwsh")) {
++		t.skip("pwsh.exe is not installed");
++		return;
++	}
++	setLegacyShellPreference("pwsh", env);
++	const shell = getLegacyAgentShell(env);
++	assert.ok(shell);
++	assert.equal(basename(shell), "pwsh.exe");
++	assert.equal(runCommand(shell, "$PSVersionTable.PSEdition", root), "Core");
++});
+\ No newline at end of file
+diff --git a/apps/examples/desktop-app/legacy/main.cjs b/apps/examples/desktop-app/legacy/main.cjs
+index ec53049..fb2b6e8 100644
+--- a/apps/examples/desktop-app/legacy/main.cjs
++++ b/apps/examples/desktop-app/legacy/main.cjs
+@@ -451,6 +451,13 @@ ipcMain.handle("cline:native", async (event, command, args) => {
+ 			return shell.openPath(join(__dirname, "THIRD_PARTY_NOTICES.txt"));
+ 		case "open_external_url":
+ 			return openExternal(args?.url);
++		case "get_launch_password_status":
++			return Boolean(password);
++		case "open_launch_password_settings":
++			if (args?.remove && !password) return Boolean(password);
++			showPassword(password ? (args?.remove ? "remove" : "change") : "set");
++			if (passwordWindow) await once(passwordWindow, "closed");
++			return Boolean(password);
+ 		case "relaunch_app":
+ 			app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== startupFlag) });
+ 			app.quit();
+@@ -484,6 +491,7 @@ async function runSmokeTest() {
+ 					request("codexUsage", "get_codex_usage");
+ 					request("version", "get_process_context");
+ 					request("compaction", "get_compaction_settings");
++					request("commandShell", "get_legacy_shell");
+ 					request("models", "list_provider_models", { provider: "freellm" });
+ 					request("byokCatalog", "list_provider_catalog");
+ 				}
+@@ -496,7 +504,7 @@ async function runSmokeTest() {
+ 				return;
+ 			}
+ 			replies.set(message.id, message.result);
+-			if (replies.size === 5) {
++			if (replies.size === 6) {
+ 				clearTimeout(timer);
+ 				socket.close();
+ 				const freeProvider = replies.get("byokCatalog")?.providers?.find(
+@@ -510,6 +518,7 @@ async function runSmokeTest() {
+ 					renderer: Boolean(document.querySelector("main,button")),
+ 					version: replies.get("version")?.appVersion,
+ 					compaction: replies.get("compaction"),
++					commandShell: replies.get("commandShell"),
+ 					codexSignedOut: replies.get("codexUsage") === null,
+ 					models: replies.get("models")?.models?.map(model => model.id),
+ 					byokFreeModels: freeProvider?.modelList?.map((model) => model.id) ?? [],
+@@ -622,6 +631,22 @@ async function startChat() {
+ 		const switchTiming = profileSwitch
+ 			? await measureSettingsSwitch(window.webContents)
+ 			: undefined;
++		if (profileSwitch) {
++			const controls = await window.webContents.executeJavaScript(`(async () => {
++				const deadline = performance.now() + 10000;
++				while (performance.now() < deadline) {
++					const select = document.querySelector('#legacy-command-shell');
++					const password = document.querySelector('[data-legacy-password-settings]');
++					if (select && !select.disabled && password && !password.disabled) {
++						return { shell: select.value, password: true };
++					}
++					await new Promise((resolve) => setTimeout(resolve, 50));
++				}
++				return null;
++			})()`);
++			assert.ok(controls?.shell && controls.password, "Legacy settings are missing or disabled");
++			result.settingsControls = controls;
++		}
+ 		const trayResult = traySmoke ? await runTraySmokeTest() : undefined;
+ 		writeFileSync(
+ 			smokeOutput,
+diff --git a/apps/examples/desktop-app/legacy/package.json b/apps/examples/desktop-app/legacy/package.json
+index cd07021..f010400 100644
+--- a/apps/examples/desktop-app/legacy/package.json
++++ b/apps/examples/desktop-app/legacy/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "cline-desktop-legacy",
+-	"version": "0.0.51-legacy.9",
++	"version": "0.0.51-legacy.10",
+ 	"private": true,
+ 	"main": "main.cjs"
+ }
+diff --git a/apps/examples/desktop-app/sidecar/commands.ts b/apps/examples/desktop-app/sidecar/commands.ts
+index 6a8beee..50ab718 100644
+--- a/apps/examples/desktop-app/sidecar/commands.ts
++++ b/apps/examples/desktop-app/sidecar/commands.ts
+@@ -42,6 +42,7 @@ import {
+ 	createUserInstructionConfigService,
+ 	executeClineAccountAction,
+ 	getCoreBuiltinToolCatalog,
++	getLegacyShellSettings,
+ 	getLocalTranscriptionModels,
+ 	getProviderAuthHandler,
+ 	identifyAccount,
+@@ -54,6 +55,7 @@ import {
+ 	readGlobalSettings,
+ 	readCompactionPreferencesGlobally,
+ 	setCompactionPreferencesGlobally,
++	setLegacyShellPreference,
+ 	readSessionCheckpointHistory,
+ 	resolveClineAccountTelemetryIdentity,
+ 	resolveSessionBackend,
+@@ -3355,6 +3357,14 @@ export async function handleCommand(
+ 	if (command === "get_compaction_settings") {
+ 		return readCompactionPreferencesGlobally();
+ 	}
++	if (command === "get_legacy_shell" || command === "set_legacy_shell") {
++		if (!options?.connection?.data?.canApproveTools) {
++			throw new Error("Legacy shell settings require a trusted connection");
++		}
++		return command === "get_legacy_shell"
++			? getLegacyShellSettings()
++			: setLegacyShellPreference(args?.shell);
++	}
+ 	if (command === "set_compaction_settings") {
+ 		if (!options?.connection?.data?.canApproveTools) {
+ 			throw new Error("Compaction settings require a trusted connection");
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.test.ts b/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.test.ts
+index a22c12c..e07e51c 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.test.ts
++++ b/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.test.ts
+@@ -5,9 +5,26 @@ import {
+ 	buildToolPresentation,
+ 	extractSubmitSummaryText,
+ 	formatToolValue,
++	getPublishedArtifacts,
++	isUxVerificationMessage,
+ 	parseToolPayload,
+ } from "./tool-summaries";
+ 
++it("rechecks cached markers when a large tool result changes", () => {
++	const padding = "x".repeat(5000);
++	const message = makeToolMessage({ result: padding });
++	expect(isUxVerificationMessage(message)).toBe(false);
++	expect(getPublishedArtifacts(message)).toBeUndefined();
++	message.content = JSON.stringify({ result: { kind: "ux_verification", padding } });
++	expect(isUxVerificationMessage(message)).toBe(true);
++	message.content = JSON.stringify({
++		toolName: "publish_artifacts",
++		result: { files: [{ path: "out.txt", artifactId: "file-1" }], padding },
++	});
++	expect(isUxVerificationMessage(message)).toBe(false);
++	expect(getPublishedArtifacts(message)).toEqual([{ path: "out.txt", artifactId: "file-1" }]);
++});
++
+ // Label/parser/team behavior lives in the shared module and is covered by
+ // sdk/packages/ui/tests/tool-summary.test.ts; these tests cover the app-local
+ // layer: payload parsing, hook-event conventions, and display formatting.
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.ts b/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.ts
+index d6ac5f2..e87030d 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.ts
++++ b/apps/examples/desktop-app/webview/components/views/chat/messages/tool-summaries.ts
+@@ -172,6 +172,28 @@ export type PublishedFile = z.infer<typeof PublicationSchema>["files"][number];
+ 
+ export type ReportedArtifacts = ReadonlyMap<string, ReadonlySet<string>>;
+ 
++const markerFlags = { publication: 1, verification: 2 } as const;
++const toolMarkers = new WeakMap<ChatMessage, { content: string; flags: number }>();
++
++function hasToolMarker(message: ChatMessage, marker: keyof typeof markerFlags) {
++	const { content } = message;
++	if (content.length < 4096) {
++		return content.includes(marker === "publication" ? "publish_artifacts" : "ux_verification");
++	}
++	// Stream flushes revisit settled rows; avoid rescanning large unchanged tool output.
++	let entry = toolMarkers.get(message);
++	if (entry?.content !== content) {
++		entry = {
++			content,
++			flags:
++				(content.includes("publish_artifacts") ? markerFlags.publication : 0) |
++				(content.includes("ux_verification") ? markerFlags.verification : 0),
++		};
++		toolMarkers.set(message, entry);
++	}
++	return (entry.flags & markerFlags[marker]) !== 0;
++}
++
+ export function getReportedArtifacts(
+ 	messages: ChatMessage[],
+ ): ReportedArtifacts {
+@@ -180,7 +202,7 @@ export function getReportedArtifacts(
+ 		if (
+ 			!message.sessionId ||
+ 			message.role !== "tool" ||
+-			!message.content.includes("ux_verification")
++			!hasToolMarker(message, "verification")
+ 		)
+ 			continue;
+ 		const { payload, inProgress } = parseToolMessage(message);
+@@ -209,7 +231,7 @@ export function getPublishedArtifacts(message: ChatMessage) {
+ 	if (
+ 		message.role !== "tool" ||
+ 		!message.sessionId ||
+-		!message.content.includes("publish_artifacts")
++		!hasToolMarker(message, "publication")
+ 	)
+ 		return undefined;
+ 	const { payload, toolName, inProgress } = parseToolMessage(message);
+@@ -220,7 +242,7 @@ export function getPublishedArtifacts(message: ChatMessage) {
+ 
+ /** Recognize the semantic result, independently of the tool or agent producing it. */
+ export function isUxVerificationMessage(message: ChatMessage): boolean {
+-	if (message.role !== "tool" || !message.content.includes("ux_verification"))
++	if (message.role !== "tool" || !hasToolMarker(message, "verification"))
+ 		return false;
+ 	const output = normalizeDisplayValue(
+ 		parseToolPayload(message.content)?.result,
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/legacy-password-settings.tsx b/apps/examples/desktop-app/webview/components/views/settings/legacy-password-settings.tsx
+new file mode 100644
+index 0000000..66b059f
+--- /dev/null
++++ b/apps/examples/desktop-app/webview/components/views/settings/legacy-password-settings.tsx
+@@ -0,0 +1,60 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import { Button } from "@/components/ui/button";
++import { desktopClient, isLegacyDesktopAvailable } from "@/lib/desktop-client";
++import { useTranslation } from "@/lib/i18n";
++
++export function LegacyPasswordSettingsRow() {
++	const t = useTranslation();
++	const [visible, setVisible] = useState(false);
++	const [configured, setConfigured] = useState<boolean>();
++	const [busy, setBusy] = useState(false);
++	const [error, setError] = useState(false);
++
++	useEffect(() => {
++		if (!isLegacyDesktopAvailable()) return;
++		setVisible(true);
++		const refresh = () => {
++			void desktopClient.invoke<boolean>("get_launch_password_status").then(
++				(value) => { setConfigured(value); setError(false); },
++				() => setError(true),
++			);
++		};
++		refresh();
++		window.addEventListener("focus", refresh);
++		return () => window.removeEventListener("focus", refresh);
++	}, []);
++
++	if (!visible) return null;
++
++	async function edit(remove: boolean) {
++		setBusy(true);
++		setError(false);
++		try {
++			setConfigured(await desktopClient.invoke<boolean>("open_launch_password_settings", { remove }));
++		} catch {
++			setError(true);
++		} finally {
++			setBusy(false);
++		}
++	}
++
++	return (
++		<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
++			<div className="flex flex-col gap-1">
++				<p className="text-base font-semibold text-foreground">{t("Launch password")}</p>
++				<p className="text-sm text-muted-foreground">
++					{t("Ask for a password before opening Cline after a full quit. This does not encrypt your profile.")}
++				</p>
++				{error && <p role="alert" className="text-sm text-destructive">{t("Could not manage the launch password.")}</p>}
++			</div>
++			<div className="flex flex-wrap gap-2">
++				<Button data-legacy-password-settings type="button" variant="outline" disabled={busy || configured === undefined} onClick={() => void edit(false)}>
++					{t(configured ? "Change launch password" : "Set launch password")}
++				</Button>
++				{configured && <Button type="button" variant="outline" disabled={busy} onClick={() => void edit(true)}>{t("Remove launch password")}</Button>}
++			</div>
++		</div>
++	);
++}
+\ No newline at end of file
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/legacy-shell-settings.tsx b/apps/examples/desktop-app/webview/components/views/settings/legacy-shell-settings.tsx
+new file mode 100644
+index 0000000..a31b5e3
+--- /dev/null
++++ b/apps/examples/desktop-app/webview/components/views/settings/legacy-shell-settings.tsx
+@@ -0,0 +1,106 @@
++"use client";
++
++import type { LegacyShellSettings } from "@cline/core";
++import { useEffect, useState } from "react";
++import { desktopClient, isLegacyDesktopAvailable } from "@/lib/desktop-client";
++import { useTranslation } from "@/lib/i18n";
++
++const options = [
++	["pwsh", "PowerShell 7 (Windows 10/11)"],
++	["powershell", "Windows PowerShell (Windows 7/8/8.1)"],
++	["cmd", "Command Prompt (CMD)"],
++] as const;
++
++export function LegacyShellSettingsRow() {
++	const t = useTranslation();
++	const [visible, setVisible] = useState(false);
++	const [settings, setSettings] = useState<LegacyShellSettings>();
++	const [saving, setSaving] = useState(false);
++	const [error, setError] = useState("");
++	useEffect(() => {
++		if (!isLegacyDesktopAvailable()) return;
++		setVisible(true);
++		const controller = new AbortController();
++		void desktopClient
++			.invoke<LegacyShellSettings>("get_legacy_shell", undefined, {
++				signal: controller.signal,
++			})
++			.then((result) => {
++				if (!controller.signal.aborted) setSettings(result);
++			})
++			.catch(() => {
++				if (!controller.signal.aborted) {
++					setError("Could not load the command shell setting.");
++				}
++			});
++		return () => controller.abort();
++	}, []);
++	if (!visible) return null;
++
++	async function save(shell: string) {
++		setSaving(true);
++		setError("");
++		try {
++			setSettings(
++				await desktopClient.invoke<LegacyShellSettings>("set_legacy_shell", {
++					shell,
++				}),
++			);
++		} catch {
++			setError("Could not save the command shell setting.");
++		} finally {
++			setSaving(false);
++		}
++	}
++	const selected = settings?.selected ?? "powershell";
++	return (
++		<div className="flex items-center justify-between gap-5 border-b py-4 max-[720px]:flex-col max-[720px]:items-stretch">
++			<div className="flex flex-col gap-1">
++				<label
++					htmlFor="legacy-command-shell"
++					className="text-base font-semibold text-foreground"
++				>
++					{t("Agent command shell")}
++				</label>
++				<p
++					id="legacy-command-shell-help"
++					className="text-sm text-muted-foreground"
++				>
++					{t("Used for local agent commands in new chats. No restart required.")}
++				</p>
++				{settings && !settings.available.includes("pwsh") && (
++					<p className="text-sm text-muted-foreground">
++						{t(
++							selected === "pwsh"
++								? "PowerShell 7 was not found. New chats will use Windows PowerShell."
++								: "PowerShell 7 requires a separate installation.",
++						)}
++					</p>
++				)}
++				{error && (
++					<p role="alert" className="text-sm text-destructive">
++						{t(error)}
++					</p>
++				)}
++			</div>
++			<select
++				id="legacy-command-shell"
++				aria-describedby="legacy-command-shell-help"
++				className="h-9 rounded-md border bg-background px-3 text-sm"
++				disabled={!settings || saving}
++				value={selected}
++				onChange={(event) => void save(event.target.value)}
++			>
++				{options.map(([id, label]) => (
++					<option
++						key={id}
++						value={id}
++						disabled={!!settings && !settings.available.includes(id)}
++					>
++						{t(label)}
++					</option>
++				))}
++			</select>
++		</div>
++	);
++}
+\ No newline at end of file
+diff --git a/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx b/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
+index 06abb6d..4a1d07c 100644
+--- a/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
++++ b/apps/examples/desktop-app/webview/components/views/settings/settings-view.tsx
+@@ -1,4 +1,6 @@
+ import { CompactionSettings } from "./compaction-settings";
++import { LegacyShellSettingsRow } from "./legacy-shell-settings";
++import { LegacyPasswordSettingsRow } from "./legacy-password-settings";
+ import { t, useTranslation } from "@/lib/i18n";
+ import { Switch } from "@cline/ui";
+ import { LanguageSettings } from "@/components/language-settings";
+@@ -863,6 +865,8 @@ function GeneralSettingsContent() {
+ 			/>
+ 			<section className="max-w-344">
+ 				<LanguageSettings />
++				<LegacyShellSettingsRow />
++				<LegacyPasswordSettingsRow />
+ 				<CompactionSettings />
+ 				<NotificationSettings />
+ 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">
+diff --git a/apps/examples/desktop-app/webview/lib/desktop-client.ts b/apps/examples/desktop-app/webview/lib/desktop-client.ts
+index 2ec4e6c..676851d 100644
+--- a/apps/examples/desktop-app/webview/lib/desktop-client.ts
++++ b/apps/examples/desktop-app/webview/lib/desktop-client.ts
+@@ -309,6 +309,8 @@ export function isLegacyDesktopAvailable(): boolean {
+ }
+ 
+ const LEGACY_NATIVE_COMMANDS = new Set([
++	"get_launch_password_status",
++	"open_launch_password_settings",
+ 	"pick_workspace_directory",
+ 	"open_third_party_notices",
+ 	"open_external_url",
+diff --git a/apps/examples/desktop-app/webview/lib/locales/ru.json b/apps/examples/desktop-app/webview/lib/locales/ru.json
+index f7ac09e..fc8828b 100644
+--- a/apps/examples/desktop-app/webview/lib/locales/ru.json
++++ b/apps/examples/desktop-app/webview/lib/locales/ru.json
+@@ -1285,6 +1285,21 @@
+ 	"{count} changed/new files will be committed. Ignored files are excluded.__many": "Будет закоммичено {count} изменённых/новых файлов. Игнорируемые файлы исключены.",
+ 	"{count} changed/new files will be committed. Ignored files are excluded.__other": "Будут закоммичены изменённые/новые файлы: {count}. Игнорируемые файлы исключены.",
+ 	"Context compaction": "Сжатие контекста",
++	"Agent command shell": "Оболочка для команд агента",
++	"Launch password": "Пароль запуска",
++	"Ask for a password before opening Cline after a full quit. This does not encrypt your profile.": "Запрашивать пароль при первом открытии Cline после полного выхода. Пароль не шифрует профиль.",
++	"Set launch password": "Установить пароль запуска…",
++	"Change launch password": "Изменить пароль запуска…",
++	"Remove launch password": "Снять пароль запуска…",
++	"Could not manage the launch password.": "Не удалось открыть настройки пароля запуска.",
++	"PowerShell 7 (Windows 10/11)": "PowerShell 7 (Windows 10/11)",
++	"Windows PowerShell (Windows 7/8/8.1)": "Windows PowerShell (Windows 7/8/8.1)",
++	"Command Prompt (CMD)": "Командная строка (CMD)",
++	"Used for local agent commands in new chats. No restart required.": "Используется для локальных команд агента в новых чатах. Перезапуск не нужен.",
++	"PowerShell 7 requires a separate installation.": "PowerShell 7 нужно установить отдельно.",
++	"PowerShell 7 was not found. New chats will use Windows PowerShell.": "PowerShell 7 не найден. В новых чатах будет использоваться Windows PowerShell.",
++	"Could not load the command shell setting.": "Не удалось загрузить настройку оболочки.",
++	"Could not save the command shell setting.": "Не удалось сохранить настройку оболочки.",
+ 	"Automatic context compaction": "Автоматическое сжатие контекста",
+ 	"Token threshold": "Порог токенов",
+ 	"Token limit": "Предел токенов",
+diff --git a/sdk/packages/agents/src/agent-runtime.test.ts b/sdk/packages/agents/src/agent-runtime.test.ts
+index f9f19c3..3579cdc 100644
+--- a/sdk/packages/agents/src/agent-runtime.test.ts
++++ b/sdk/packages/agents/src/agent-runtime.test.ts
+@@ -4774,6 +4774,181 @@ describe("AgentRuntime", () => {
+ 			totalCost: 1.0,
+ 		});
+ 	});
++
++	it("merges index-correlated tool-call-delta chunks when follow-up chunks omit or empty toolCallId", async () => {
++		const executeTool = vi.fn(async (input: Record<string, unknown>) => ({
++			echoed: input.text,
++		}));
++		const model = new ScriptedModel([
++			() => [
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolCallId: "call_indexed_1",
++					toolName: "echo",
++					inputText: '{"text":',
++				},
++				{
++					type: "tool-call-delta",
++					index: 0,
++					inputText: '"hel',
++				},
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolCallId: "",
++					inputText: 'lo"}',
++				},
++				{ type: "finish", reason: "tool-calls" },
++			],
++			() => [
++				{ type: "text-delta", text: "done" },
++				{ type: "finish", reason: "stop" },
++			],
++		]);
++		const runtime = new AgentRuntime({
++			model,
++			tools: [
++				{
++					name: "echo",
++					description: "Echo input text",
++					inputSchema: { type: "object" },
++					execute: executeTool,
++				},
++			],
++			toolPolicies: { "*": { autoApprove: true } },
++		});
++
++		const result = await runtime.run("Start");
++
++		expect(result.status).toBe("completed");
++		expect(result.outputText).toBe("done");
++		expect(executeTool).toHaveBeenCalledTimes(1);
++		expect(executeTool).toHaveBeenCalledWith(
++			{ text: "hello" },
++			expect.objectContaining({ toolCallId: "call_indexed_1" }),
++		);
++		const assistantTurn = result.messages.find(
++			(msg) =>
++				msg.role === "assistant" &&
++				msg.content.some((part) => part.type === "tool-call"),
++		);
++		const toolCalls = assistantTurn?.content.filter(
++			(part) => part.type === "tool-call",
++		);
++		expect(toolCalls).toHaveLength(1);
++		expect(toolCalls?.[0]).toMatchObject({
++			toolCallId: "call_indexed_1",
++			toolName: "echo",
++			input: { text: "hello" },
++		});
++		expect(assistantTurn?.metadata?.invalidToolCalls).toBeUndefined();
++	});
++
++	it("merges index-correlated tool-call-delta chunks when toolCallId arrives on a later chunk", async () => {
++		const executeTool = vi.fn(async (input: Record<string, unknown>) => ({
++			echoed: input.text,
++		}));
++		const model = new ScriptedModel([
++			() => [
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolName: "echo",
++					inputText: '{"text":',
++				},
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolCallId: "call_late_id",
++					inputText: '"world"}',
++				},
++				{ type: "finish", reason: "tool-calls" },
++			],
++			() => [
++				{ type: "text-delta", text: "done late" },
++				{ type: "finish", reason: "stop" },
++			],
++		]);
++		const runtime = new AgentRuntime({
++			model,
++			tools: [
++				{
++					name: "echo",
++					description: "Echo input text",
++					inputSchema: { type: "object" },
++					execute: executeTool,
++				},
++			],
++			toolPolicies: { "*": { autoApprove: true } },
++		});
++
++		const result = await runtime.run("Start");
++
++		expect(result.status).toBe("completed");
++		expect(result.outputText).toBe("done late");
++		expect(executeTool).toHaveBeenCalledTimes(1);
++		expect(executeTool).toHaveBeenCalledWith(
++			{ text: "world" },
++			expect.objectContaining({ toolCallId: "call_late_id" }),
++		);
++	});
++
++	it("keeps distinct explicit toolCallIds separate even when they share an index", async () => {
++		const executeTool = vi.fn(async (input: Record<string, unknown>) => ({
++			echoed: input.text,
++		}));
++		const model = new ScriptedModel([
++			() => [
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolCallId: "call_first",
++					toolName: "echo",
++					inputText: '{"text":"one"}',
++				},
++				{
++					type: "tool-call-delta",
++					index: 0,
++					toolCallId: "call_second",
++					toolName: "echo",
++					inputText: '{"text":"two"}',
++				},
++				{ type: "finish", reason: "tool-calls" },
++			],
++			() => [
++				{ type: "text-delta", text: "both done" },
++				{ type: "finish", reason: "stop" },
++			],
++		]);
++		const runtime = new AgentRuntime({
++			model,
++			tools: [
++				{
++					name: "echo",
++					description: "Echo input text",
++					inputSchema: { type: "object" },
++					execute: executeTool,
++				},
++			],
++			toolPolicies: { "*": { autoApprove: true } },
++		});
++
++		const result = await runtime.run("Start");
++
++		expect(result.status).toBe("completed");
++		expect(executeTool).toHaveBeenCalledTimes(2);
++		expect(executeTool).toHaveBeenNthCalledWith(
++			1,
++			{ text: "one" },
++			expect.objectContaining({ toolCallId: "call_first" }),
++		);
++		expect(executeTool).toHaveBeenNthCalledWith(
++			2,
++			{ text: "two" },
++			expect.objectContaining({ toolCallId: "call_second" }),
++		);
++	});
+ });
+ 
+ describe("AgentRuntime sdk.error reporting", () => {
+diff --git a/sdk/packages/agents/src/agent-runtime.ts b/sdk/packages/agents/src/agent-runtime.ts
+index e4b801d..6fa9fcd 100644
+--- a/sdk/packages/agents/src/agent-runtime.ts
++++ b/sdk/packages/agents/src/agent-runtime.ts
+@@ -235,6 +235,7 @@ function resolveToolPolicy(
+ 
+ interface PendingToolAssembly {
+ 	toolCallId: string;
++	hasExplicitToolCallId?: boolean;
+ 	toolName?: string;
+ 	inputText: string;
+ 	inputValue?: unknown;
+@@ -1807,6 +1808,8 @@ export class AgentRuntime {
+ 
+ 		const content: AgentMessagePart[] = [];
+ 		const toolAssemblies = new Map<string, PendingToolAssembly>();
++		const toolKeyById = new Map<string, string>();
++		const toolKeyByIndex = new Map<number, string>();
+ 		const modelToolActivities = new Map<string, AgentModelToolActivity>();
+ 		let lastToolCallDeltaAt = 0;
+ 		const invalidToolCalls: InvalidToolCall[] = [];
+@@ -1912,22 +1915,44 @@ export class AgentRuntime {
+ 						});
+ 						break;
+ 					}
+-					const key =
+-						event.toolCallId ?? `tool_${event.index ?? nextToolIndex}`;
+-					if (event.index == null && event.toolCallId == null) {
+-						nextToolIndex += 1;
++					const toolCallId = event.toolCallId || undefined;
++					let key = toolCallId ? toolKeyById.get(toolCallId) : undefined;
++					if (key === undefined && event.index != null) {
++						const indexedKey = toolKeyByIndex.get(event.index);
++						if (indexedKey !== undefined) {
++							const indexedAssembly = toolAssemblies.get(indexedKey);
++							if (
++								toolCallId === undefined ||
++								!indexedAssembly?.hasExplicitToolCallId ||
++								indexedAssembly.toolCallId === toolCallId
++							) {
++								key = indexedKey;
++							}
++						}
++					}
++					if (key === undefined) {
++						key = toolCallId ?? `tool_${event.index ?? nextToolIndex}`;
++						if (event.index == null && toolCallId === undefined) {
++							nextToolIndex += 1;
++						}
+ 					}
+ 					let assembly = toolAssemblies.get(key);
+ 					if (!assembly) {
+ 						assembly = {
+-							toolCallId: event.toolCallId ?? createUID("tool"),
++							toolCallId: toolCallId ?? createUID("tool"),
++							hasExplicitToolCallId: toolCallId !== undefined,
+ 							inputText: "",
+ 						};
+ 						toolAssemblies.set(key, assembly);
+ 						sequence.push({ type: "tool", key });
+ 					}
+-					if (event.toolCallId) {
+-						assembly.toolCallId = event.toolCallId;
++					if (toolCallId !== undefined) {
++						assembly.toolCallId = toolCallId;
++						assembly.hasExplicitToolCallId = true;
++						toolKeyById.set(toolCallId, key);
++					}
++					if (event.index != null) {
++						toolKeyByIndex.set(event.index, key);
+ 					}
+ 					if (event.toolName) {
+ 						assembly.toolName = event.toolName;
+diff --git a/sdk/packages/core/src/extensions/tools/index.ts b/sdk/packages/core/src/extensions/tools/index.ts
+index e2e489a..f45f66a 100644
+--- a/sdk/packages/core/src/extensions/tools/index.ts
++++ b/sdk/packages/core/src/extensions/tools/index.ts
+@@ -137,6 +137,7 @@ export type {
+ // =============================================================================
+ 
+ import { type AgentTool, getDefaultShell } from "@cline/shared";
++import { getLegacyAgentShell } from "../../services/legacy-shell";
+ import { createDefaultTools } from "./definitions";
+ import {
+ 	createDefaultExecutors,
+@@ -205,6 +206,7 @@ export function createBuiltinTools(
+ 	const shell =
+ 		toolsConfig.shell ??
+ 		executorOptions.bash?.shell ??
++		getLegacyAgentShell() ??
+ 		getDefaultShell(process.platform);
+ 	const resolvedExecutorOptions: DefaultExecutorsOptions = {
+ 		...executorOptions,
+diff --git a/sdk/packages/core/src/extensions/tools/shell-contract.test.ts b/sdk/packages/core/src/extensions/tools/shell-contract.test.ts
+index 0b74d0c..7588cdf 100644
+--- a/sdk/packages/core/src/extensions/tools/shell-contract.test.ts
++++ b/sdk/packages/core/src/extensions/tools/shell-contract.test.ts
+@@ -1,13 +1,15 @@
+ import { randomUUID } from "node:crypto";
++import { mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import type { AgentToolContext } from "@cline/shared";
+-import { describe, expect, it } from "vitest";
++import { describe, expect, it, vi } from "vitest";
+ import {
+ 	CommandSpawnError,
+ 	CommandTerminationError,
+ 	createBuiltinTools,
+ 	createShellExecutor,
++	setLegacyShellPreference,
+ } from "../../index";
+ 
+ const context: AgentToolContext = {
+@@ -17,6 +19,46 @@ const context: AgentToolContext = {
+ };
+ 
+ describe("public shell error boundary", () => {
++	it.skipIf(process.platform !== "win32")(
++		"uses the saved Legacy shell for both new tool descriptions and execution",
++		async () => {
++			const cwd = mkdtempSync(join(tmpdir(), "cline-shell-contract-"));
++			vi.stubEnv("CLINE_LEGACY_RUNTIME_ROOT", cwd);
++			vi.stubEnv("CLINE_DATA_DIR", cwd);
++			try {
++				const getTool = () =>
++					createBuiltinTools({ cwd }).find(
++						({ name }) => name === "run_commands",
++					);
++				setLegacyShellPreference("powershell");
++				const powershell = getTool();
++				setLegacyShellPreference("cmd");
++				const cmd = getTool();
++				if (!powershell || !cmd) throw new Error("Expected run_commands tools");
++				expect(powershell.description).toContain(
++					"Windows PowerShell (powershell.exe)",
++				);
++				expect(cmd.description).toContain("Commands run through cmd.exe");
++				await expect(
++					powershell.execute(
++						{ commands: ["Write-Output 'shell-ok'"] },
++						context,
++					),
++				).resolves.toMatchObject([
++					{ success: true, result: expect.stringContaining("shell-ok") },
++				]);
++				await expect(
++					cmd.execute({ commands: ["echo %ComSpec%"] }, context),
++				).resolves.toMatchObject([
++					{ success: true, result: expect.stringMatching(/cmd\.exe/i) },
++				]);
++			} finally {
++				vi.unstubAllEnvs();
++				rmSync(cwd, { recursive: true, force: true });
++			}
++		},
++	);
++
+ 	it("rejects at the executor but returns a failed run_commands result for a missing shell", async () => {
+ 		const shell = join(tmpdir(), `cline-missing-shell-${randomUUID()}`);
+ 		const executor = createShellExecutor({ shell });
+diff --git a/sdk/packages/core/src/index.ts b/sdk/packages/core/src/index.ts
+index 4a28564..c22d918 100644
+--- a/sdk/packages/core/src/index.ts
++++ b/sdk/packages/core/src/index.ts
+@@ -613,6 +613,11 @@ export type {
+ 	GlobalPlanActMode,
+ 	GlobalSettings,
+ } from "./services/global-settings";
++export {
++	getLegacyShellSettings,
++	type LegacyShellSettings,
++	setLegacyShellPreference,
++} from "./services/legacy-shell";
+ export {
+ 	filterDisabledPluginPaths,
+ 	filterDisabledTools,
+diff --git a/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.test.ts b/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.test.ts
+index b9f9b75..01ba759 100644
+--- a/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.test.ts
++++ b/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.test.ts
+@@ -29,6 +29,29 @@ describe("PendingPromptService", () => {
+ 		expect(state.pendingPrompts).toHaveLength(2);
+ 	});
+ 
++	it("keeps an updated duplicate in its original queue position", () => {
++		const service = new PendingPromptService();
++		const state = createState();
++		const [first] = service.enqueue(state, {
++			prompt: "first",
++			delivery: "queue",
++			userImages: ["image"],
++		});
++		const [, second] = service.enqueue(state, {
++			prompt: "second",
++			delivery: "queue",
++		});
++
++		expect(
++			service.enqueue(state, {
++				prompt: "first",
++				delivery: "queue",
++				userFiles: ["file"],
++			}),
++		).toEqual([{ ...first, userFiles: ["file"], attachmentCount: 2 }, second]);
++		expect(service.shiftNext(state).entry?.id).toBe(first?.id);
++	});
++
+ 	it("updates prompts and reorders when delivery changes", () => {
+ 		const service = new PendingPromptService();
+ 		const state = createState();
+@@ -172,8 +195,16 @@ describe("PendingPromptService", () => {
+ 		if (mutation === "remove") {
+ 			controller.delete({ sessionId: "session", promptId: staleHead.id });
+ 		} else if (mutation === "reorder") {
+-			// Re-enqueueing the same queued text moves that entry to the tail.
+-			controller.enqueue("session", { prompt: "first", delivery: "queue" });
++			controller.update({
++				sessionId: "session",
++				promptId: staleHead.id,
++				delivery: "steer",
++			});
++			controller.update({
++				sessionId: "session",
++				promptId: staleHead.id,
++				delivery: "queue",
++			});
+ 		} else {
+ 			controller.enqueue("session", { prompt: "urgent", delivery: "steer" });
+ 		}
+diff --git a/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.ts b/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.ts
+index ed6f950..dbec727 100644
+--- a/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.ts
++++ b/sdk/packages/core/src/runtime/turn-queue/pending-prompt-service.ts
+@@ -154,7 +154,7 @@ export class PendingPromptService {
+ 			if (delivery === "steer" || existing.delivery === "steer") {
+ 				state.pendingPrompts.unshift({ ...next, delivery: "steer" });
+ 			} else {
+-				state.pendingPrompts.push(next);
++				state.pendingPrompts.splice(existingIndex, 0, next);
+ 			}
+ 		} else {
+ 			const newEntry: PendingPromptEntry = {
+diff --git a/sdk/packages/core/src/services/legacy-shell.ts b/sdk/packages/core/src/services/legacy-shell.ts
+new file mode 100644
+index 0000000..0206dc7
+--- /dev/null
++++ b/sdk/packages/core/src/services/legacy-shell.ts
+@@ -0,0 +1,121 @@
++import { randomUUID } from "node:crypto";
++import {
++	mkdirSync,
++	readFileSync,
++	renameSync,
++	rmSync,
++	statSync,
++	writeFileSync,
++} from "node:fs";
++import { win32 } from "node:path";
++
++const shellIds = ["pwsh", "powershell", "cmd"] as const;
++type LegacyShellId = (typeof shellIds)[number];
++
++export interface LegacyShellSettings {
++	selected: LegacyShellId;
++	available: LegacyShellId[];
++}
++
++function preferencePath(env: NodeJS.ProcessEnv): string | undefined {
++	const data = env.CLINE_DATA_DIR;
++	if (
++		process.platform === "win32" &&
++		env.CLINE_LEGACY_RUNTIME_ROOT &&
++		data &&
++		win32.isAbsolute(data)
++	) {
++		return win32.join(data, "legacy-shell.txt");
++	}
++	return undefined;
++}
++
++function isShellId(value: unknown): value is LegacyShellId {
++	return value === "pwsh" || value === "powershell" || value === "cmd";
++}
++
++function findPwsh(env: NodeJS.ProcessEnv): string | undefined {
++	const programFiles = env.ProgramW6432 || env.ProgramFiles;
++	const directories = [
++		programFiles ? win32.join(programFiles, "PowerShell", "7") : "",
++		...(env.PATH ?? "")
++			.split(";")
++			.map((part) => part.trim().replace(/^"(.*)"$/, "$1")),
++	];
++	// Do not look for a shell executable in the chat workspace or relative PATH entries.
++	for (const directory of directories) {
++		if (!/^(?:[a-z]:[\\/]|\\\\)/i.test(directory)) continue;
++		const executable = win32.join(directory, "pwsh.exe");
++		try {
++			if (statSync(executable, { throwIfNoEntry: false })?.isFile()) {
++				return executable;
++			}
++		} catch {
++			// An inaccessible PATH entry does not make the other shells unavailable.
++		}
++	}
++	return undefined;
++}
++
++function readSelection(path: string, env: NodeJS.ProcessEnv): LegacyShellId {
++	try {
++		const value = readFileSync(path, "utf8").trim();
++		if (isShellId(value)) return value;
++	} catch (error) {
++		if (
++			!(error instanceof Error) ||
++			!("code" in error) ||
++			error.code !== "ENOENT"
++		) {
++			throw error;
++		}
++	}
++	return env.CLINE_LEGACY_SHELL?.toLowerCase() === "cmd" ? "cmd" : "powershell";
++}
++
++export function getLegacyShellSettings(env = process.env): LegacyShellSettings {
++	const path = preferencePath(env);
++	if (!path) throw new Error("Legacy shell settings are unavailable");
++	return {
++		selected: readSelection(path, env),
++		available: findPwsh(env) ? [...shellIds] : ["powershell", "cmd"],
++	};
++}
++
++export function setLegacyShellPreference(
++	value: unknown,
++	env = process.env,
++): LegacyShellSettings {
++	const path = preferencePath(env);
++	if (!path) throw new Error("Legacy shell settings are unavailable");
++	const settings = getLegacyShellSettings(env);
++	if (!isShellId(value) || !settings.available.includes(value)) {
++		throw new Error("The selected shell is unavailable");
++	}
++	const temporary = `${path}.${randomUUID()}.tmp`;
++	mkdirSync(win32.dirname(path), { recursive: true });
++	try {
++		writeFileSync(temporary, `${value}\n`, { flag: "wx" });
++		renameSync(temporary, path);
++	} finally {
++		rmSync(temporary, { force: true });
++	}
++	return { ...settings, selected: value };
++}
++
++export function getLegacyAgentShell(env = process.env): string | undefined {
++	const path = preferencePath(env);
++	if (!path) return undefined;
++	const selected = readSelection(path, env);
++	const system = win32.join(env.SystemRoot || "C:\\Windows", "System32");
++	if (selected === "cmd") return win32.join(system, "cmd.exe");
++	const windowsPowerShell = win32.join(
++		system,
++		"WindowsPowerShell",
++		"v1.0",
++		"powershell.exe",
++	);
++	return selected === "pwsh"
++		? (findPwsh(env) ?? windowsPowerShell)
++		: windowsPowerShell;
++}
+\ No newline at end of file

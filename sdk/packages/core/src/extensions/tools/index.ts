@@ -137,6 +137,7 @@ export type {
 // =============================================================================
 
 import { type AgentTool, getDefaultShell } from "@cline/shared";
+import { getLegacyAgentShell } from "../../services/legacy-shell";
 import { createDefaultTools } from "./definitions";
 import {
 	createDefaultExecutors,
@@ -205,6 +206,7 @@ export function createBuiltinTools(
 	const shell =
 		toolsConfig.shell ??
 		executorOptions.bash?.shell ??
+		getLegacyAgentShell() ??
 		getDefaultShell(process.platform);
 	const resolvedExecutorOptions: DefaultExecutorsOptions = {
 		...executorOptions,

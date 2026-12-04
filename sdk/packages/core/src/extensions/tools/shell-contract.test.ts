@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentToolContext } from "@cline/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	CommandSpawnError,
 	CommandTerminationError,
 	createBuiltinTools,
 	createShellExecutor,
+	setLegacyShellPreference,
 } from "../../index";
 
 const context: AgentToolContext = {
@@ -17,6 +19,46 @@ const context: AgentToolContext = {
 };
 
 describe("public shell error boundary", () => {
+	it.skipIf(process.platform !== "win32")(
+		"uses the saved Legacy shell for both new tool descriptions and execution",
+		async () => {
+			const cwd = mkdtempSync(join(tmpdir(), "cline-shell-contract-"));
+			vi.stubEnv("CLINE_LEGACY_RUNTIME_ROOT", cwd);
+			vi.stubEnv("CLINE_DATA_DIR", cwd);
+			try {
+				const getTool = () =>
+					createBuiltinTools({ cwd }).find(
+						({ name }) => name === "run_commands",
+					);
+				setLegacyShellPreference("powershell");
+				const powershell = getTool();
+				setLegacyShellPreference("cmd");
+				const cmd = getTool();
+				if (!powershell || !cmd) throw new Error("Expected run_commands tools");
+				expect(powershell.description).toContain(
+					"Windows PowerShell (powershell.exe)",
+				);
+				expect(cmd.description).toContain("Commands run through cmd.exe");
+				await expect(
+					powershell.execute(
+						{ commands: ["Write-Output 'shell-ok'"] },
+						context,
+					),
+				).resolves.toMatchObject([
+					{ success: true, result: expect.stringContaining("shell-ok") },
+				]);
+				await expect(
+					cmd.execute({ commands: ["echo %ComSpec%"] }, context),
+				).resolves.toMatchObject([
+					{ success: true, result: expect.stringMatching(/cmd\.exe/i) },
+				]);
+			} finally {
+				vi.unstubAllEnvs();
+				rmSync(cwd, { recursive: true, force: true });
+			}
+		},
+	);
+
 	it("rejects at the executor but returns a failed run_commands result for a missing shell", async () => {
 		const shell = join(tmpdir(), `cline-missing-shell-${randomUUID()}`);
 		const executor = createShellExecutor({ shell });

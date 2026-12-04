@@ -614,6 +614,11 @@ export type {
 	GlobalSettings,
 } from "./services/global-settings";
 export {
+	getLegacyShellSettings,
+	type LegacyShellSettings,
+	setLegacyShellPreference,
+} from "./services/legacy-shell";
+export {
 	filterDisabledPluginPaths,
 	filterDisabledTools,
 	filterExtensionToolRegistrations,

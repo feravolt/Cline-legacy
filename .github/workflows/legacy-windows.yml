@@ -36,8 +36,14 @@ jobs:
           Get-Archive 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8' nsis
       - run: bun install --frozen-lockfile
       - run: bun run build:sdk
-      - name: Test launch password storage
-        run: node --test apps/examples/desktop-app/legacy/launch-password.test.cjs
+      - name: Test Legacy launch password and command shell
+        run: node --test apps/examples/desktop-app/legacy/launch-password.test.cjs apps/examples/desktop-app/legacy/legacy-shell.test.mts
+      - name: Test command shell selection at the agent boundary
+        working-directory: sdk/packages/core
+        run: bunx vitest run src/extensions/tools/shell-contract.test.ts src/runtime/turn-queue/pending-prompt-service.test.ts --config vitest.config.ts
+      - name: Test streamed tool call correlation
+        working-directory: sdk/packages/agents
+        run: bunx vitest run src/agent-runtime.test.ts
       - name: Test the managed FreeLLM catalog
         working-directory: sdk/packages/core
         run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
@@ -50,7 +56,7 @@ jobs:
       - run: bun -F '@cline/code' build:web
       - name: Test ask-question activity and expiry
         working-directory: apps/examples/desktop-app
-        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx --config vitest.config.ts
+        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
       - name: Test composing an answer
         working-directory: sdk/packages/ui
         run: bunx vitest run tests/agent-ask-question.test.tsx

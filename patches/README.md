@@ -31,6 +31,8 @@
 
 [0015](0015-windows-tray-autostart-and-launch-password.patch) добавляет в `0.0.51-legacy.9` автозапуск в трей при входе в Windows и необязательный пароль открытия. Применяется после 0014 командой `git apply`.
 
+[0016](0016-windows-agent-shell-selector.patch) добавляет выбор PowerShell 7, Windows PowerShell или CMD в настройках Legacy. Применяется после 0015 командой `git apply`.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn

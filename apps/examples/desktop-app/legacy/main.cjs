@@ -451,6 +451,13 @@ ipcMain.handle("cline:native", async (event, command, args) => {
 			return shell.openPath(join(__dirname, "THIRD_PARTY_NOTICES.txt"));
 		case "open_external_url":
 			return openExternal(args?.url);
+		case "get_launch_password_status":
+			return Boolean(password);
+		case "open_launch_password_settings":
+			if (args?.remove && !password) return Boolean(password);
+			showPassword(password ? (args?.remove ? "remove" : "change") : "set");
+			if (passwordWindow) await once(passwordWindow, "closed");
+			return Boolean(password);
 		case "relaunch_app":
 			app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== startupFlag) });
 			app.quit();
@@ -484,6 +491,7 @@ async function runSmokeTest() {
 					request("codexUsage", "get_codex_usage");
 					request("version", "get_process_context");
 					request("compaction", "get_compaction_settings");
+					request("commandShell", "get_legacy_shell");
 					request("models", "list_provider_models", { provider: "freellm" });
 					request("byokCatalog", "list_provider_catalog");
 				}
@@ -496,7 +504,7 @@ async function runSmokeTest() {
 				return;
 			}
 			replies.set(message.id, message.result);
-			if (replies.size === 5) {
+			if (replies.size === 6) {
 				clearTimeout(timer);
 				socket.close();
 				const freeProvider = replies.get("byokCatalog")?.providers?.find(
@@ -510,6 +518,7 @@ async function runSmokeTest() {
 					renderer: Boolean(document.querySelector("main,button")),
 					version: replies.get("version")?.appVersion,
 					compaction: replies.get("compaction"),
+					commandShell: replies.get("commandShell"),
 					codexSignedOut: replies.get("codexUsage") === null,
 					models: replies.get("models")?.models?.map(model => model.id),
 					byokFreeModels: freeProvider?.modelList?.map((model) => model.id) ?? [],
@@ -622,6 +631,22 @@ async function startChat() {
 		const switchTiming = profileSwitch
 			? await measureSettingsSwitch(window.webContents)
 			: undefined;
+		if (profileSwitch) {
+			const controls = await window.webContents.executeJavaScript(`(async () => {
+				const deadline = performance.now() + 10000;
+				while (performance.now() < deadline) {
+					const select = document.querySelector('#legacy-command-shell');
+					const password = document.querySelector('[data-legacy-password-settings]');
+					if (select && !select.disabled && password && !password.disabled) {
+						return { shell: select.value, password: true };
+					}
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				}
+				return null;
+			})()`);
+			assert.ok(controls?.shell && controls.password, "Legacy settings are missing or disabled");
+			result.settingsControls = controls;
+		}
 		const trayResult = traySmoke ? await runTraySmokeTest() : undefined;
 		writeFileSync(
 			smokeOutput,

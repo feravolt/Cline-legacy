@@ -42,6 +42,7 @@ import {
 	createUserInstructionConfigService,
 	executeClineAccountAction,
 	getCoreBuiltinToolCatalog,
+	getLegacyShellSettings,
 	getLocalTranscriptionModels,
 	getProviderAuthHandler,
 	identifyAccount,
@@ -54,6 +55,7 @@ import {
 	readGlobalSettings,
 	readCompactionPreferencesGlobally,
 	setCompactionPreferencesGlobally,
+	setLegacyShellPreference,
 	readSessionCheckpointHistory,
 	resolveClineAccountTelemetryIdentity,
 	resolveSessionBackend,
@@ -3354,6 +3356,14 @@ export async function handleCommand(
 	}
 	if (command === "get_compaction_settings") {
 		return readCompactionPreferencesGlobally();
+	}
+	if (command === "get_legacy_shell" || command === "set_legacy_shell") {
+		if (!options?.connection?.data?.canApproveTools) {
+			throw new Error("Legacy shell settings require a trusted connection");
+		}
+		return command === "get_legacy_shell"
+			? getLegacyShellSettings()
+			: setLegacyShellPreference(args?.shell);
 	}
 	if (command === "set_compaction_settings") {
 		if (!options?.connection?.data?.canApproveTools) {

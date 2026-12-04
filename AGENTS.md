@@ -5,6 +5,7 @@ This is the **Cline** monorepo. Toolchain is **Bun 1.4.2** (package manager + ta
 - Keep the numbered source patches and their descriptions in `patches/`. Do not rebuild Chromium/Electron Legacy: use the published, SHA-256-pinned x64 runtime. Build only Cline's SDK, UI, sidecar/Hub and NSIS installer.
 - Build on modern Windows using `.github/workflows/legacy-windows.yml` or the Legacy README. Run the workflow's quota and BYOK tests from `apps/examples/desktop-app` after `bun run build:sdk`. Publish verified Windows assets and SHA-256 as regular releases, not prereleases.
 - Validate on the target with `ClineLegacy.exe --smoke-test=C:\Temp\cline-qa\result.json`; this uses a separate profile. For actual Codex quota and generation, sign in from Providers and verify the chat ring with the user's account; never bundle or log credentials. FreeLLM availability changes and is subject to gateway limits.
+- Legacy shell and launch password are in general Settings; the password is also in the tray menu. Use `--profile-switch` to verify both settings are visible and enabled, and a separate `--start-in-tray --launch-test` smoke run to exercise the password lifecycle.
 
 Don't add `.changeset/` files or other per-PR changelog entries; changesets aren't used here. Release notes are written into the relevant `CHANGELOG.md` at release time.
 

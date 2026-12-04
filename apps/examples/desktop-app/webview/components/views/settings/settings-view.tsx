@@ -1,4 +1,6 @@
 import { CompactionSettings } from "./compaction-settings";
+import { LegacyShellSettingsRow } from "./legacy-shell-settings";
+import { LegacyPasswordSettingsRow } from "./legacy-password-settings";
 import { t, useTranslation } from "@/lib/i18n";
 import { Switch } from "@cline/ui";
 import { LanguageSettings } from "@/components/language-settings";
@@ -863,6 +865,8 @@ function GeneralSettingsContent() {
 			/>
 			<section className="max-w-344">
 				<LanguageSettings />
+				<LegacyShellSettingsRow />
+				<LegacyPasswordSettingsRow />
 				<CompactionSettings />
 				<NotificationSettings />
 				<div className="flex py-4 items-center justify-between gap-5 border-b max-[720px]:flex-col max-[720px]:items-stretch max-[720px]:py-4">

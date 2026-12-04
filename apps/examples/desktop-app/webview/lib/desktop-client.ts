@@ -309,6 +309,8 @@ export function isLegacyDesktopAvailable(): boolean {
 }
 
 const LEGACY_NATIVE_COMMANDS = new Set([
+	"get_launch_password_status",
+	"open_launch_password_settings",
 	"pick_workspace_directory",
 	"open_third_party_notices",
 	"open_external_url",
