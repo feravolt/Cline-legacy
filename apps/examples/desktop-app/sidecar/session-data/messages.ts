@@ -618,12 +618,17 @@ export function readSessionMessagesSync(
 					},
 				});
 				if (toolUseId.trim()) {
-				// If an imported transcript reused an id, keep the superseded row.
-				const previous = pendingToolMessages.get(toolUseId);
-				if (previous) {
-					const [index, previousName, previousInput] = previous;
-					out[index].content = buildToolPayloadJson(previousName, previousInput, null, false);
-				}
+					// If an imported transcript reused an id, keep the superseded row.
+					const previous = pendingToolMessages.get(toolUseId);
+					if (previous) {
+						const [index, previousName, previousInput] = previous;
+						out[index].content = buildToolPayloadJson(
+							previousName,
+							previousInput,
+							null,
+							false,
+						);
+					}
 					pendingToolMessages.set(toolUseId, [outIndex, toolName, input]);
 			} else {
 				out[outIndex].content = buildToolPayloadJson(toolName, input, null, false);

@@ -51,6 +51,8 @@ describe("runSubprocessEvent", () => {
 			{},
 			{
 				command: [process.execPath, "-e", script],
+				// Keep inspector startup diagnostics out of the byte-exact assertion.
+				env: { ...process.env, CLINE_BUILD_ENV: "production", NODE_OPTIONS: "" },
 				timeoutMs: 2_000,
 			},
 		);

@@ -63,6 +63,7 @@ describe("Legacy transcript pages", () => {
 		}));
 		vi.stubGlobal("clineLegacy", {});
 		try {
+			await renderMessages(messages.slice(-8), { isHistoryPreview: true });
 			await renderMessages(messages);
 			expect(container.textContent).toContain("Message #79.");
 			expect(container.textContent).not.toContain("Message #47.");
@@ -80,6 +81,8 @@ describe("Legacy transcript pages", () => {
 				sessionId: "session-2",
 			});
 			expect(container.textContent).toContain("Message #79.");
+			expect(container.textContent).not.toContain("Message #0.");
+			await renderMessages(messages);
 			expect(container.textContent).not.toContain("Message #0.");
 		} finally {
 			vi.unstubAllGlobals();

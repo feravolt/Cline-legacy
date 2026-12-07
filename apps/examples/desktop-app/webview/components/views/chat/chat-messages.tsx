@@ -265,6 +265,9 @@ function ChatMessagesImpl({
 		[messages, collapseTrailingRun],
 	);
 	const [transcriptPage, setTranscriptPage] = useState({ sessionId, extra: 0 });
+	if (transcriptPage.sessionId !== sessionId) {
+		setTranscriptPage({ sessionId, extra: 0 });
+	}
 	const visibleCount =
 		LEGACY_TRANSCRIPT_PAGE_SIZE +
 		(transcriptPage.sessionId === sessionId ? transcriptPage.extra : 0);
@@ -280,14 +283,17 @@ function ChatMessagesImpl({
 			: suggestedStart;
 	const prependAnchor = useRef<{ row: Element; viewport: Element; top: number } | null>(null);
 	useLayoutEffect(() => {
-		// Do not fix the initial budget at zero while history is still empty.
-		shownStart.current = renderItems.length > 0 ? { sessionId, index: firstVisibleItem } : null;
+		// A short preview must not cause the full history to mount on arrival.
+		shownStart.current =
+			!isHistoryPreview && renderItems.length > 0
+				? { sessionId, index: firstVisibleItem }
+				: null;
 		const anchor = prependAnchor.current;
 		prependAnchor.current = null;
 		if (anchor?.row.isConnected) {
 			anchor.viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
 		}
-	}, [firstVisibleItem, renderItems.length, sessionId]);
+	}, [firstVisibleItem, isHistoryPreview, renderItems.length, sessionId]);
 	const visibleOutlineMessages = useMemo(() => {
 		if (firstVisibleItem === 0) return messages;
 		const visible: ChatMessage[] = [];
@@ -651,7 +657,7 @@ function ChatMessagesImpl({
 										<ImportedSessionNotice tool={importedFromTool} />
 									</MessageScrollerItem>
 								) : null}
-								{firstVisibleItem > 0 ? (
+								{firstVisibleItem > 0 && !isHistoryPreview ? (
 									<MessageScrollerItem messageId="older-transcript">
 										<Button
 											variant="outline"

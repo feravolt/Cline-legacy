@@ -6,6 +6,59 @@ import { writeSessionManifest } from "../paths";
 import { readSessionMessages } from "./messages";
 
 describe("readSessionMessages", () => {
+	it("keeps tool payloads for matched, missing, and reused call IDs", async () => {
+		const sessionId = "history-tool-correlation";
+		const input = (path: string) => ({ paths: [path] });
+		const use = (id: string, path: string) => ({
+			type: "tool_use",
+			id,
+			name: "read_files",
+			input: input(path),
+		});
+		const liveSessions = new Map([
+			[
+				sessionId,
+				{
+					messages: [
+						{
+							role: "assistant",
+							content: [
+								use("duplicate", "first.ts"),
+								use("duplicate", "second.ts"),
+								use("unmatched", "third.ts"),
+								use("", "fourth.ts"),
+							],
+						},
+						{
+							role: "user",
+							content: [{
+								type: "tool_result",
+								tool_use_id: "duplicate",
+								content: "read result",
+							}],
+						},
+					],
+				},
+			],
+		]);
+		const rows = await readSessionMessages(
+			{ liveSessions } as Parameters<typeof readSessionMessages>[0],
+			sessionId,
+		);
+		const payloads = rows
+			.filter((row): row is { role: string; content: string } =>
+				!!row && typeof row === "object" && "role" in row && row.role === "tool" &&
+				"content" in row && typeof row.content === "string",
+			)
+			.map((row) => JSON.parse(row.content));
+		expect(payloads).toEqual([
+			expect.objectContaining({ input: input("first.ts"), result: null }),
+			expect.objectContaining({ input: input("second.ts"), result: "read result" }),
+			expect.objectContaining({ input: input("third.ts"), result: null }),
+			expect.objectContaining({ input: input("fourth.ts"), result: null }),
+		]);
+	});
+
 	it("restores persisted errors with the error display role", async () => {
 		const sessionId = "persisted-error";
 		const messages = JSON.parse(
