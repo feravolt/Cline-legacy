@@ -78,7 +78,7 @@ let login;
 
 function reportFailure(error) {
 	if (smokeOutput) {
-		writeFileSync(smokeOutput, JSON.stringify({ error: error.message }, null, 2));
+		writeFileSync(smokeOutput, JSON.stringify({ error: error.message, timings }, null, 2));
 	} else {
 		dialog.showErrorBox("Cline Desktop Legacy", error.message);
 	}
@@ -390,6 +390,7 @@ async function startBackend() {
 			CLINE_SIDECAR_TRUSTED_ORIGINS: origin,
 			CLINE_DESKTOP_WORKSPACE_ROOT: workspace,
 			CLINE_NO_AUTO_UPDATE: "1",
+			NODE_COMPILE_CACHE: join(profile, "node-compile-cache"),
 			UV_THREADPOOL_SIZE: "2",
 		},
 	});
@@ -473,7 +474,7 @@ ipcMain.handle("cline:native", async (event, command, args) => {
 async function runSmokeTest() {
 	return window.webContents.executeJavaScript(`window.clineLegacy.invoke("get_desktop_backend_endpoint").then(endpoint => new Promise((resolve, reject) => {
 		const socket = new WebSocket(endpoint);
-		const timer = setTimeout(() => { socket.close(); reject(Error("Hub smoke test timed out")); }, 60000);
+		const timer = setTimeout(() => { socket.close(); reject(Error("Hub smoke test timed out")); }, 90000);
 		const replies = new Map();
 		const request = (id, command, args) => socket.send(JSON.stringify({ type: "command", id, command, args }));
 		let started = false;

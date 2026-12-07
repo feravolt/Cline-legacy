@@ -427,6 +427,8 @@ export interface HubDaemonLauncher {
 	args?: string[];
 	/** Child-only runtime settings, for example Electron's Node mode. */
 	env?: NodeJS.ProcessEnv;
+	/** Grace period after spawning on slower embedded hosts. */
+	startupTimeoutMs?: number;
 }
 
 let configuredHubDaemonLauncher: HubDaemonLauncher | undefined;
@@ -439,6 +441,7 @@ export function setHubDaemonLauncher(launcher?: HubDaemonLauncher): void {
 				command,
 				args: launcher?.args ? [...launcher.args] : undefined,
 				env: launcher?.env ? { ...launcher.env } : undefined,
+				startupTimeoutMs: launcher?.startupTimeoutMs,
 			}
 		: undefined;
 }
@@ -766,7 +769,8 @@ async function ensureDetachedHubServerLocked(
 		...spawnEndpoint,
 		manageConnectors: endpointOverrides.manageConnectors,
 	});
-	const deadline = Date.now() + HUB_STARTUP_TIMEOUT_MS;
+	const startupTimeoutMs = configuredHubDaemonLauncher?.startupTimeoutMs ?? HUB_STARTUP_TIMEOUT_MS;
+	const deadline = Date.now() + startupTimeoutMs;
 	while (Date.now() < deadline) {
 		const nextDiscovery = await readHubDiscovery(owner.discoveryPath);
 		if (nextDiscovery?.url && nextDiscovery.authToken) {
@@ -824,7 +828,7 @@ async function ensureDetachedHubServerLocked(
 		await new Promise((resolve) => setTimeout(resolve, HUB_STARTUP_POLL_MS));
 	}
 	throw new Error(
-		`Timed out after ${HUB_STARTUP_TIMEOUT_MS}ms waiting for detached hub startup.`,
+		`Timed out after ${startupTimeoutMs}ms waiting for detached hub startup.`,
 	);
 }
 

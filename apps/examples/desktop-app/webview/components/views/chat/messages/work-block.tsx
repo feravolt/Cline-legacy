@@ -5,7 +5,7 @@ import {
 	WorkActivityContent,
 	WorkActivityTrigger,
 } from "@cline/ui/components/agent-chat";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 /**
  * Collapsed summary row for a finished run's working rows. Expanding re-shows
@@ -16,19 +16,20 @@ import { memo, type ReactNode } from "react";
 export const WorkBlock = memo(function WorkBlock({
 	durationMilliseconds,
 	toolCallCount,
-	children,
+	renderRows,
 }: {
 	durationMilliseconds?: number;
 	toolCallCount: number;
-	children: ReactNode;
+	renderRows: () => ReactNode;
 }) {
+	const [open, setOpen] = useState(false);
 	return (
-		<WorkActivity>
+		<WorkActivity open={open} onOpenChange={setOpen}>
 			<WorkActivityTrigger
 				durationMilliseconds={durationMilliseconds}
 				toolCallCount={toolCallCount}
 			/>
-			<WorkActivityContent>{children}</WorkActivityContent>
+			<WorkActivityContent>{open ? renderRows() : null}</WorkActivityContent>
 		</WorkActivity>
 	);
 });

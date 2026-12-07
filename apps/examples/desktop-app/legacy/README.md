@@ -1,4 +1,4 @@
-# Cline Legacy 0.0.51-legacy.10
+# Cline Legacy 0.0.51-legacy.11
 
 Неофициальная сборка Cline Desktop для 64-битных Windows 7 SP1, 8 и 8.1. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, 2 ядра, SSE4.1). Интерфейс и SDK взяты из тега `desktop-v0.0.51`; также влиты последующие коммиты официального `main` до `fa6a345` включительно.
 
@@ -42,7 +42,7 @@ bun -F @cline/code build:web
 bun apps/examples/desktop-app/legacy/package.mts C:\Build\ElectronLegacy C:\Build\NSIS\makensis.exe ..\dist
 ```
 
-Результат — `Cline_0.0.51-legacy.10_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
+Результат — `Cline_0.0.51-legacy.11_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
 
 Для нативного Electron с профилем Penryn соберите x86-проверку SSE4.1 из `penryn-cpu-check.c`. Из x86 Native Tools Prompt выполните в этой папке:
 

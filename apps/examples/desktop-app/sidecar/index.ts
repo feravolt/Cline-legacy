@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import * as nodeModule from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -95,7 +96,9 @@ async function main(desktopCliPath?: string) {
 		});
 	}
 
-	prewarmWorkspaceMetadata(workspaceRoot);
+	// On a two-core Legacy host the speculative git probes compete with Hub
+	// creation and the renderer. Metadata still loads on demand for a turn.
+	if (!legacyOrigin) prewarmWorkspaceMetadata(workspaceRoot);
 
 	const setUpLocalHub = async (): Promise<void> => {
 		observability.logger.log(
@@ -122,7 +125,13 @@ async function main(desktopCliPath?: string) {
 	};
 	ctx.hubStartup = new HubStartup(
 		setUpLocalHub,
-		(status) => broadcastEvent(ctx, "hub_status", status),
+		(status) => {
+			broadcastEvent(ctx, "hub_status", status);
+			if (legacyOrigin && status.state === "ready") {
+				// The native parent may need to kill a stuck backend on exit.
+				setTimeout(() => nodeModule.flushCompileCache?.(), 2_000).unref();
+			}
+		},
 		(error) => {
 			observability.logger.error?.("Local Hub startup failed", { error });
 			captureSdkError(observability.telemetry, {
@@ -132,6 +141,7 @@ async function main(desktopCliPath?: string) {
 				handled: true,
 			});
 		},
+		legacyOrigin ? 65_000 : undefined,
 	);
 
 	let shuttingDown = false;
@@ -294,6 +304,7 @@ async function runEntrypoint(): Promise<void> {
 			command: process.execPath,
 			args: [join(legacyRoot, "hub.mjs")],
 			env: { ELECTRON_RUN_AS_NODE: "1" },
+			startupTimeoutMs: 60_000,
 		});
 		setPluginSandboxLauncher({
 			command: process.execPath,

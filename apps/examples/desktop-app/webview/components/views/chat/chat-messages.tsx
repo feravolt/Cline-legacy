@@ -11,7 +11,15 @@ import {
 	MessageScrollerViewport,
 } from "@cline/ui/components/message-scroller";
 import { Loader2 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+	memo,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -29,6 +37,7 @@ import type {
 	ChatMessageImage,
 	ChatSessionStatus,
 } from "@/lib/chat-schema";
+import { isLegacyDesktopAvailable } from "@/lib/desktop-client";
 import { formatRunError } from "@/lib/run-error";
 import type { SessionChangeSet } from "@/lib/session-changes";
 import type { SessionImportTool } from "@/lib/session-import";
@@ -54,6 +63,8 @@ import { buildToolPresentation } from "./messages/tool-summaries";
 import { TurnReceipt } from "./messages/turn-receipt";
 import { WorkBlock } from "./messages/work-block";
 import { TranscriptOutline } from "./transcript-outline";
+
+const LEGACY_TRANSCRIPT_PAGE_SIZE = 32;
 
 type ChatMessagesProps = {
 	sessionId: string | null;
@@ -253,6 +264,50 @@ function ChatMessagesImpl({
 			}),
 		[messages, collapseTrailingRun],
 	);
+	const [transcriptPage, setTranscriptPage] = useState({ sessionId, extra: 0 });
+	const visibleCount =
+		LEGACY_TRANSCRIPT_PAGE_SIZE +
+		(transcriptPage.sessionId === sessionId ? transcriptPage.extra : 0);
+	// Keep already visited rows mounted as new content streams in. Only an
+	// explicit session change resets the initial render budget.
+	const shownStart = useRef<{ sessionId: string | null; index: number } | null>(null);
+	const suggestedStart = isLegacyDesktopAvailable()
+		? Math.max(0, renderItems.length - visibleCount)
+		: 0;
+	const firstVisibleItem =
+		shownStart.current?.sessionId === sessionId
+			? Math.min(shownStart.current.index, suggestedStart)
+			: suggestedStart;
+	const prependAnchor = useRef<{ row: Element; viewport: Element; top: number } | null>(null);
+	useLayoutEffect(() => {
+		// Do not fix the initial budget at zero while history is still empty.
+		shownStart.current = renderItems.length > 0 ? { sessionId, index: firstVisibleItem } : null;
+		const anchor = prependAnchor.current;
+		prependAnchor.current = null;
+		if (anchor?.row.isConnected) {
+			anchor.viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+		}
+	}, [firstVisibleItem, renderItems.length, sessionId]);
+	const visibleOutlineMessages = useMemo(() => {
+		if (firstVisibleItem === 0) return messages;
+		const visible: ChatMessage[] = [];
+		for (let index = firstVisibleItem; index < renderItems.length; index++) {
+			const item = renderItems[index];
+			if (item.type === "message" && item.message.role === "user") {
+				visible.push(item.message);
+			}
+		}
+		return visible;
+	}, [firstVisibleItem, messages, renderItems]);
+	const showOlderMessages = (button: HTMLButtonElement) => {
+		const container = button.closest('[data-slot="message-scroller-item"]');
+		const viewport = container?.closest('[data-slot="message-scroller-viewport"]');
+		const row = container?.nextElementSibling;
+		if (row && viewport) {
+			prependAnchor.current = { row, viewport, top: row.getBoundingClientRect().top };
+		}
+		setTranscriptPage({ sessionId, extra: renderItems.length - firstVisibleItem });
+	};
 	const isRunActive =
 		!isHistoryPreview &&
 		(status === "starting" || status === "running" || status === "stopping");
@@ -596,7 +651,18 @@ function ChatMessagesImpl({
 										<ImportedSessionNotice tool={importedFromTool} />
 									</MessageScrollerItem>
 								) : null}
-								{renderItems.map((item, itemIndex) => {
+								{firstVisibleItem > 0 ? (
+									<MessageScrollerItem messageId="older-transcript">
+										<Button
+											variant="outline"
+											onClick={(event) => showOlderMessages(event.currentTarget)}
+										>
+											{t("Show older messages")}
+										</Button>
+									</MessageScrollerItem>
+								) : null}
+								{renderItems.slice(firstVisibleItem).map((item, visibleIndex) => {
+									const itemIndex = firstVisibleItem + visibleIndex;
 									// Working rows — live (`run`) or folded (`work`) — render
 									// through one child renderer so a row keeps its exact look
 									// and position when the run collapses. Those rows keep
@@ -669,9 +735,8 @@ function ChatMessagesImpl({
 													durationMilliseconds={item.durationMilliseconds}
 													key={`work_${item.id}`}
 													toolCallCount={item.toolCallCount}
-												>
-													{item.items.map(renderWorkingRow)}
-												</WorkBlock>
+													renderRows={() => item.items.map(renderWorkingRow)}
+												/>
 											</MessageScrollerItem>
 										);
 									}
@@ -884,7 +949,7 @@ function ChatMessagesImpl({
 					</MessageScrollerContent>
 				</MessageScrollerViewport>
 				<MessageScrollerButton />
-				<TranscriptOutline messages={messages} />
+				<TranscriptOutline messages={visibleOutlineMessages} />
 				{visibleExpandedImage ? (
 					<ChatImageLightbox
 						image={visibleExpandedImage}

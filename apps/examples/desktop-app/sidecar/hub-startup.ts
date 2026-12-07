@@ -46,7 +46,7 @@ export class HubStartup {
 				);
 				this.setStatus({
 					state: "failed",
-					error: "Cline Hub did not respond within 30 seconds.",
+					error: `Cline Hub did not respond within ${this.timeoutMs / 1000} ${this.timeoutMs === 1_000 ? "second" : "seconds"}.`,
 				});
 			}
 		}, this.timeoutMs);

@@ -52,6 +52,41 @@ async function renderMessages(
 	});
 }
 
+describe("Legacy transcript pages", () => {
+	it("renders the tail, keeps older rows accessible, and resets on switch", async () => {
+		const messages = Array.from({ length: 80 }, (_, index): ChatMessage => ({
+			id: `row-${index}`,
+			sessionId: "session-1",
+			role: "assistant",
+			content: `Message #${index}.`,
+			createdAt: index + 1,
+		}));
+		vi.stubGlobal("clineLegacy", {});
+		try {
+			await renderMessages(messages);
+			expect(container.textContent).toContain("Message #79.");
+			expect(container.textContent).not.toContain("Message #47.");
+			const older = () => [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Show older messages",
+			);
+			for (const oldest of [16, 0]) {
+				const button = older();
+				expect(button).toBeDefined();
+				await act(async () => button?.click());
+				expect(container.textContent).toContain(`Message #${oldest}.`);
+			}
+			expect(older()).toBeUndefined();
+			await renderMessages(messages.map((message) => ({ ...message, sessionId: "session-2" })), {
+				sessionId: "session-2",
+			});
+			expect(container.textContent).toContain("Message #79.");
+			expect(container.textContent).not.toContain("Message #0.");
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+});
+
 describe("ChatMessages error action", () => {
 	it("keeps the recovery action when the error is already in the transcript", async () => {
 		const onClick = vi.fn();

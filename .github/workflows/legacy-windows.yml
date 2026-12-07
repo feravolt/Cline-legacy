@@ -44,6 +44,9 @@ jobs:
       - name: Test streamed tool call correlation
         working-directory: sdk/packages/agents
         run: bunx vitest run src/agent-runtime.test.ts
+      - name: Test upstream UTF-8 and workspace indexing fixes
+        working-directory: sdk/packages/core
+        run: bunx vitest run src/hooks/subprocess-runner.test.ts src/services/workspace/file-indexer.test.ts --config vitest.config.ts
       - name: Test the managed FreeLLM catalog
         working-directory: sdk/packages/core
         run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
@@ -56,7 +59,7 @@ jobs:
       - run: bun -F '@cline/code' build:web
       - name: Test ask-question activity and expiry
         working-directory: apps/examples/desktop-app
-        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
+        run: bunx vitest run sidecar/context.test.ts sidecar/hub-startup.test.ts sidecar/session-data/messages.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
       - name: Test composing an answer
         working-directory: sdk/packages/ui
         run: bunx vitest run tests/agent-ask-question.test.tsx

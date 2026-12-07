@@ -24,8 +24,7 @@ import {
 } from "./common";
 
 /** The directory the runtime resolved this session's `@` mentions against. */
-function readMentionBaseDir(sessionId: string): string | undefined {
-	const manifest = readSessionManifest(sessionId);
+function readMentionBaseDir(manifest: JsonRecord | null): string | undefined {
 	const base = manifest?.workspace_root ?? manifest?.cwd;
 	return typeof base === "string" && base.trim() ? base : undefined;
 }
@@ -317,9 +316,9 @@ type StoredCheckpointEntry = {
 };
 
 function readCheckpointEntriesByRunCount(
-	sessionId: string,
+	manifest: JsonRecord | null,
 ): Map<number, StoredCheckpointEntry> {
-	const metadata = readSessionManifest(sessionId)?.metadata;
+	const metadata = manifest?.metadata;
 	if (!metadata || typeof metadata !== "object") {
 		return new Map();
 	}
@@ -382,23 +381,18 @@ export function readSessionMessagesSync(
 				: (ctx.liveSessions.get(sessionId)?.messages ?? []);
 	const max = Math.max(1, maxMessages);
 	const start = Math.max(0, messages.length - max);
-	const displayMessages = projectSessionMessagesForDisplay(
-		messages.slice(start),
-	).map((entry) => ({
-		message: entry.message,
-		sourceIndex: start + entry.sourceIndex,
-	}));
+	const displayMessages = projectSessionMessagesForDisplay(messages.slice(start));
 	const baseTs = nowMs() - messages.length;
 	const out: JsonRecord[] = [];
 	// Remote artifacts belong to the SSH host. Never decorate them with a
 	// same-id local session's live transcript or checkpoint metadata.
-	const checkpointsByRunCount = isRemoteRead
-		? new Map<number, StoredCheckpointEntry>()
-		: readCheckpointEntriesByRunCount(sessionId);
+	const manifest =
+		isRemoteRead || messages.length === 0 ? null : readSessionManifest(sessionId);
+	const checkpointsByRunCount = readCheckpointEntriesByRunCount(manifest);
 	const pendingToolMessages = new Map<string, [number, string, unknown]>();
 	const mentionBaseDir = isRemoteRead
 		? remoteMentionBaseDir
-		: readMentionBaseDir(sessionId);
+		: readMentionBaseDir(manifest);
 	let userRunCount = 0;
 	for (let idx = 0; idx < start; idx += 1) {
 		const rawMessage = messages[idx];
@@ -416,7 +410,7 @@ export function readSessionMessagesSync(
 
 	let previousCreatedAt: number | undefined;
 	for (const projectedMessage of displayMessages) {
-		const idx = projectedMessage.sourceIndex;
+		const idx = start + projectedMessage.sourceIndex;
 		const rawMessage = projectedMessage.message;
 		if (!rawMessage || typeof rawMessage !== "object") {
 			continue;
@@ -615,7 +609,7 @@ export function readSessionMessagesSync(
 					id: `${messageIdBase}_tool_use_${blockIdx}`,
 					sessionId,
 					role: "tool",
-					content: buildToolPayloadJson(toolName, input, null, false),
+				content: "",
 					createdAt: nextPartCreatedAt(),
 					meta: {
 						toolName,
@@ -624,7 +618,15 @@ export function readSessionMessagesSync(
 					},
 				});
 				if (toolUseId.trim()) {
+				// If an imported transcript reused an id, keep the superseded row.
+				const previous = pendingToolMessages.get(toolUseId);
+				if (previous) {
+					const [index, previousName, previousInput] = previous;
+					out[index].content = buildToolPayloadJson(previousName, previousInput, null, false);
+				}
 					pendingToolMessages.set(toolUseId, [outIndex, toolName, input]);
+			} else {
+				out[outIndex].content = buildToolPayloadJson(toolName, input, null, false);
 				}
 				continue;
 			}
@@ -767,6 +769,9 @@ export function readSessionMessagesSync(
 		}
 	}
 
+	for (const [outIndex, toolName, input] of pendingToolMessages.values()) {
+		out[outIndex].content = buildToolPayloadJson(toolName, input, null, false);
+	}
 	return out;
 }
 
