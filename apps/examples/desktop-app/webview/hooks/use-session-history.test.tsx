@@ -9,10 +9,12 @@ import {
 	useSessionHistory,
 } from "./use-session-history";
 
-const { invokeMock, subscribeMock, subscribers } = vi.hoisted(() => {
+
+const { invokeMock, legacyMock, subscribeMock, subscribers } = vi.hoisted(() => {
 	const subscribers = new Map<string, (payload: unknown) => void>();
 	return {
 		invokeMock: vi.fn(),
+		legacyMock: vi.fn(() => false),
 		subscribers,
 		subscribeMock: vi.fn(
 			(event: string, listener: (payload: unknown) => void) => {
@@ -26,6 +28,7 @@ const { invokeMock, subscribeMock, subscribers } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/desktop-client", () => ({
+	isLegacyDesktopAvailable: legacyMock,
 	desktopClient: {
 		invoke: invokeMock,
 		subscribe: subscribeMock,
@@ -85,6 +88,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	pendingLists = [];
 	invokeMock.mockReset();
+	legacyMock.mockReturnValue(false);
 	subscribeMock.mockClear();
 	subscribers.clear();
 	invokeMock.mockImplementation(
@@ -107,6 +111,23 @@ afterEach(async () => {
 	container.remove();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+});
+
+it("loads Legacy transcript statistics only for requested sessions", async () => {
+	legacyMock.mockReturnValue(true);
+	await act(async () => root.render(<HookHarness />));
+	await flush();
+	await act(async () => pendingLists[0].resolve([sessionRow("legacy")]));
+	await flush(2_000);
+	const usageReads = () =>
+		invokeMock.mock.calls.filter(
+			([command, args]) =>
+				command === "read_session_messages" && args?.maxMessages === 1200,
+		);
+	expect(usageReads()).toHaveLength(0);
+	await act(async () => current.requestUsage([sessionKey(sessionRow("legacy"))]));
+	await flush(2_000);
+	expect(usageReads()).toHaveLength(1);
 });
 
 it.each([

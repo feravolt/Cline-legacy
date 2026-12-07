@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeTitle } from "@/components/utils";
 import { toast } from "@/hooks/use-toast";
 import { humanizeCloudSessionError } from "@/lib/cloud-session-error";
-import { desktopClient } from "@/lib/desktop-client";
+import { desktopClient, isLegacyDesktopAvailable } from "@/lib/desktop-client";
 import type {
 	SessionHistoryItem,
 	SessionHistoryStatus,
@@ -139,6 +139,7 @@ const USAGE_HYDRATION_WINDOW = 10;
 // is drained a few at a time instead of all at once.
 const MAX_CONCURRENT_USAGE_FETCHES = 4;
 const HISTORY_REFRESH_INTERVAL_MS = 12_000;
+const LEGACY_HISTORY_REFRESH_INTERVAL_MS = 30_000;
 const MIN_EVENT_HISTORY_REFRESH_INTERVAL_MS = 2_000;
 const HISTORY_EVENT_REFRESH_DELAY_MS = 1_000;
 const HISTORY_FAST_REFRESH_DELAY_MS = 50;
@@ -955,17 +956,23 @@ export function useSessionHistory({
 		};
 
 		runRefresh();
+		const legacy = isLegacyDesktopAvailable();
 		const interval = window.setInterval(() => {
 			if (document.hidden) {
 				return;
 			}
 			runRefresh();
-		}, HISTORY_REFRESH_INTERVAL_MS);
+		}, legacy ? LEGACY_HISTORY_REFRESH_INTERVAL_MS : HISTORY_REFRESH_INTERVAL_MS);
+		const refreshOnFocus = () => {
+			if (!document.hidden) scheduleRefresh();
+		};
+		if (legacy) window.addEventListener("focus", refreshOnFocus);
 
 		return () => {
 			disposed = true;
 			disposedRef.current = true;
 			window.clearInterval(interval);
+			if (legacy) window.removeEventListener("focus", refreshOnFocus);
 			if (refreshTimeoutRef.current !== null) {
 				window.clearTimeout(refreshTimeoutRef.current);
 				refreshTimeoutRef.current = null;
@@ -999,11 +1006,15 @@ export function useSessionHistory({
 	useEffect(() => {
 		// The active session is skipped: its transcript is still being written
 		// and the chat tracks its usage live.
+		const legacy = isLegacyDesktopAvailable();
+		// Only the Sessions view displays these totals. Avoid reading transcripts
+		// for the sidebar on machines where it competes with opening a chat.
+		if (legacy && requestedUsageIds.size === 0) return;
 		const inactiveSessions = sessions.filter(
 			(session) =>
 				sessionKey(session) !== activeSessionId && session.origin !== "cloud",
 		);
-		const targets = inactiveSessions.slice(0, USAGE_HYDRATION_WINDOW);
+		const targets = legacy ? [] : inactiveSessions.slice(0, USAGE_HYDRATION_WINDOW);
 		if (requestedUsageIds.size > 0) {
 			const queued = new Set(targets.map(sessionKey));
 			for (const session of inactiveSessions) {
@@ -1154,7 +1165,7 @@ export function useSessionHistory({
 					}
 					if (
 						verdict === "defer" ||
-						usageLoadingRef.current.size >= MAX_CONCURRENT_USAGE_FETCHES
+						usageLoadingRef.current.size >= (legacy ? 1 : MAX_CONCURRENT_USAGE_FETCHES)
 					) {
 						remaining.push(session);
 						continue;
@@ -1451,10 +1462,11 @@ export function useSessionHistory({
 					getSessionMetadataTitle(session.metadata),
 				);
 				const shouldHydrateStatus =
-					existing.status === "failed" ||
-					existing.status === "completed" ||
-					existing.status === "idle" ||
-					lastHydratedStatus !== session.status;
+					lastHydratedStatus !== session.status ||
+					(!isLegacyDesktopAvailable() &&
+						(existing.status === "failed" ||
+							existing.status === "completed" ||
+							existing.status === "idle"));
 				if ((!shouldHydrateTitle || hasManualTitle) && !shouldHydrateStatus) {
 					continue;
 				}

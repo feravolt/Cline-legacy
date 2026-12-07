@@ -9,10 +9,10 @@ import {
 	ToolActivityDetails,
 	ToolActivityTrigger,
 } from "@cline/ui/components/agent-chat";
-import { ToolFileDiff } from "@cline/ui/components/agent-chat/tool-diff";
 import type { ToolLabelPart } from "@cline/ui/components/agent-chat/tool-summary";
 import Ansi from "ansi-to-react";
 import { AlertCircle, Loader2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +37,15 @@ import {
 	type ReportedArtifacts,
 } from "./tool-summaries";
 import { UxVerificationMessage } from "./ux-verification-message";
+
+// Ordinary chat history does not need the editor or its syntax highlighter.
+const ToolFileDiff = dynamic(
+	() =>
+		import("@cline/ui/components/agent-chat/tool-diff").then(
+			(module) => module.ToolFileDiff,
+		),
+	{ ssr: false },
+);
 
 type ProceedWhileRunningHandler = (
 	sessionId: string,

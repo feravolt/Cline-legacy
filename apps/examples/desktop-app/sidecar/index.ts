@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import * as nodeModule from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -129,10 +128,6 @@ async function main(desktopCliPath?: string) {
 		setUpLocalHub,
 		(status) => {
 			broadcastEvent(ctx, "hub_status", status);
-			if (legacyOrigin && status.state === "ready") {
-				// The native parent may need to kill a stuck backend on exit.
-				setTimeout(() => nodeModule.flushCompileCache?.(), 2_000).unref();
-			}
 		},
 		(error) => {
 			observability.logger.error?.("Local Hub startup failed", { error });

@@ -3499,7 +3499,7 @@ export async function handleCommand(
 				? args.cwd.trim()
 				: binding.workspaceRoot;
 		const branch = await currentGitBranch(ctx, binding, cwd);
-		if (binding.kind === "local") {
+		if (binding.kind === "local" && !process.env.CLINE_LEGACY_APP_ORIGIN) {
 			const { prewarmWorkspaceMetadata } = await import("./chat-session");
 			prewarmWorkspaceMetadata(cwd);
 		}

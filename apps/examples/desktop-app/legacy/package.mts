@@ -150,6 +150,8 @@ try {
 	run([
 		makensisExe,
 		"/V2",
+		"/INPUTCHARSET",
+		"UTF8",
 		`/DCLINE_STAGE=${stage}`,
 		`/DCLINE_INSTALLER=${target}`,
 		`/DCLINE_DISPLAY_VERSION=${version}`,

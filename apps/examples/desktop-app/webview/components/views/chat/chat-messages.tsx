@@ -64,6 +64,8 @@ import { TurnReceipt } from "./messages/turn-receipt";
 import { WorkBlock } from "./messages/work-block";
 import { TranscriptOutline } from "./transcript-outline";
 
+// Mount a screenful first; older pages still add 32 rows per click.
+const LEGACY_INITIAL_TRANSCRIPT_ROWS = 16;
 const LEGACY_TRANSCRIPT_PAGE_SIZE = 32;
 
 type ChatMessagesProps = {
@@ -269,7 +271,7 @@ function ChatMessagesImpl({
 		setTranscriptPage({ sessionId, extra: 0 });
 	}
 	const visibleCount =
-		LEGACY_TRANSCRIPT_PAGE_SIZE +
+		LEGACY_INITIAL_TRANSCRIPT_ROWS +
 		(transcriptPage.sessionId === sessionId ? transcriptPage.extra : 0);
 	// Keep already visited rows mounted as new content streams in. Only an
 	// explicit session change resets the initial render budget.
@@ -301,7 +303,12 @@ function ChatMessagesImpl({
 		return visible;
 	}, [firstVisibleItem, messages, renderItems]);
 	const showOlderMessages = () => {
-		setTranscriptPage({ sessionId, extra: renderItems.length - firstVisibleItem });
+		setTranscriptPage({
+			sessionId,
+			extra:
+				renderItems.length - firstVisibleItem - LEGACY_INITIAL_TRANSCRIPT_ROWS +
+				LEGACY_TRANSCRIPT_PAGE_SIZE,
+		});
 	};
 	const showOlderButton = firstVisibleItem > 0 && !isHistoryPreview;
 	const legacyImportNotice = isLegacy && importedFromTool;

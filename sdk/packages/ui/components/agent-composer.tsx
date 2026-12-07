@@ -5,8 +5,9 @@ import {
 	type ComponentPropsWithoutRef,
 	createContext,
 	forwardRef,
+	useCallback,
 	useContext,
-	useState,
+	useRef,
 } from "react";
 
 /** Presentation only. Hosts retain drafts, input events, menus, and runtime actions. */
@@ -126,7 +127,12 @@ export const AgentComposerTextarea = forwardRef<
 	ref,
 ) {
 	const variant = useAgentComposerVariant(variantProp);
-	const [scrollTop, setScrollTop] = useState(0);
+	const scrollTop = useRef(0);
+	const highlightLayer = useRef<HTMLDivElement | null>(null);
+	const setHighlightLayer = useCallback((layer: HTMLDivElement | null) => {
+		highlightLayer.current = layer;
+		if (layer) layer.style.transform = `translateY(${-scrollTop.current}px)`;
+	}, []);
 	const value = typeof props.value === "string" ? props.value : "";
 	let renderedUpTo = 0;
 	// The wrapper is always rendered so toggling the highlight never remounts
@@ -144,7 +150,7 @@ export const AgentComposerTextarea = forwardRef<
 					aria-hidden
 					className="pointer-events-none absolute inset-0 overflow-y-hidden [scrollbar-gutter:stable] whitespace-pre-wrap break-words text-cline-ui-sm leading-5 text-transparent"
 				>
-					<div style={{ transform: `translateY(${-scrollTop}px)` }}>
+					<div ref={setHighlightLayer}>
 						{highlights.map(({ start, end }) => {
 							const before = value.slice(renderedUpTo, start);
 							renderedUpTo = end;
@@ -165,6 +171,8 @@ export const AgentComposerTextarea = forwardRef<
 					onKeyDown?.(event);
 					const textarea = event.currentTarget;
 					if (
+						!highlights?.length ||
+						(event.key !== "Backspace" && event.key !== "Delete") ||
 						event.defaultPrevented ||
 						event.nativeEvent.isComposing ||
 						event.altKey ||
@@ -175,16 +183,18 @@ export const AgentComposerTextarea = forwardRef<
 						return;
 					}
 					const caret = textarea.selectionStart;
-					const token = highlights?.find((range) =>
+					const token = highlights.find((range) =>
 						event.key === "Backspace"
 							? range.end === caret
-							: event.key === "Delete" && range.start === caret,
+							: range.start === caret,
 					);
 					// Selecting the token lets the native delete remove it, keeping undo intact.
 					if (token) textarea.setSelectionRange(token.start, token.end);
 				}}
 				onScroll={(event) => {
-					setScrollTop(event.currentTarget.scrollTop);
+					scrollTop.current = event.currentTarget.scrollTop;
+					const layer = highlightLayer.current;
+					if (layer) layer.style.transform = `translateY(${-scrollTop.current}px)`;
 					onScroll?.(event);
 				}}
 				className={clsx(

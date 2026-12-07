@@ -1,4 +1,3 @@
-import { GENERATED_CLINE_RECOMMENDED_MODELS } from "@cline/llms/browser";
 import { CLINE_DEFAULT_MODEL_ID, isClineProvider } from "@cline/shared/browser";
 import type { ChatSessionConfig } from "@/lib/chat-schema";
 import { desktopClient } from "@/lib/desktop-client";
@@ -12,6 +11,9 @@ import {
 	LOCAL_WORKSPACE_ENVIRONMENT_ID,
 	readWorkspaceSelectionFromWindow,
 } from "@/lib/workspace-paths";
+// Import the generated feed directly: the bundled llms browser entry also
+// evaluates the complete provider registry and model catalog.
+import { GENERATED_CLINE_RECOMMENDED_MODELS } from "../../../../../../sdk/packages/llms/src/catalog/cline-recommended.generated";
 
 export const CHAT_TRANSPORT_UNAVAILABLE_MESSAGE =
 	"Chat connection is unavailable. Reopen the app window to restore realtime chat.";

@@ -42,10 +42,12 @@ export function getComposerHighlights(
 	isKnownMentionPath: (path: string) => boolean,
 ): TokenRange[] {
 	const highlights: TokenRange[] = [];
-	const command = /^(\s*)\/(\S+)(?=\s|$)/.exec(input);
+	const command = commandNames.size ? /^(\s*)\/(\S+)/.exec(input) : null;
 	if (command && commandNames.has(command[2].toLowerCase())) {
 		highlights.push({ start: command[1].length, end: command[0].length });
 	}
+	// Avoid running the mention regex over every character of plain drafts.
+	if (!input.includes("@")) return highlights;
 	for (const match of input.matchAll(/(^|\s)@(\S+)/g)) {
 		const path = stripMentionTrailingPunctuation(match[2]);
 		if (!path || !isKnownMentionPath(normalizeMentionPath(path))) continue;

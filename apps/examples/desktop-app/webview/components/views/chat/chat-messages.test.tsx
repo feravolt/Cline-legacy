@@ -66,7 +66,7 @@ describe("Legacy transcript pages", () => {
 			await renderMessages(messages.slice(-8), { isHistoryPreview: true });
 			await renderMessages(messages, { importedFromTool: "codex" });
 			expect(container.textContent).toContain("Message #79.");
-			expect(container.textContent).not.toContain("Message #47.");
+			expect(container.textContent).not.toContain("Message #63.");
 			const viewport = container.querySelector<HTMLElement>(
 				'[data-slot="message-scroller-viewport"]',
 			);
@@ -85,7 +85,7 @@ describe("Legacy transcript pages", () => {
 					return new DOMRect(0, top, 800, index < 0 ? 400 : 100);
 				},
 			);
-			for (const [previousOldest, oldest] of [[48, 16], [16, 0]]) {
+			for (const [previousOldest, oldest] of [[64, 32], [32, 0]]) {
 				const button = older();
 				if (!button) throw new Error("Missing older messages button");
 				await act(async () => {

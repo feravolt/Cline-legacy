@@ -272,20 +272,19 @@ function hasReasoningCapability(
 }
 
 function getActiveMention(input: string, cursor: number): ActiveMention | null {
-	if (cursor < 0 || cursor > input.length) {
+	if (cursor <= 0 || cursor > input.length || /\s/.test(input[cursor - 1])) {
 		return null;
 	}
-	const left = input.slice(0, cursor);
-	const atIndex = left.lastIndexOf("@");
+	const atIndex = input.lastIndexOf("@", cursor - 1);
 	if (atIndex === -1) {
 		return null;
 	}
-	const before = atIndex === 0 ? "" : left[atIndex - 1];
+	const before = atIndex === 0 ? "" : input[atIndex - 1];
 	if (before && !/\s/.test(before)) {
 		return null;
 	}
-	const mentionBody = left.slice(atIndex + 1);
-	if (!/^[^\s@]*$/.test(mentionBody)) {
+	const mentionBody = input.slice(atIndex + 1, cursor);
+	if (/\s/.test(mentionBody)) {
 		return null;
 	}
 	return {
@@ -296,26 +295,22 @@ function getActiveMention(input: string, cursor: number): ActiveMention | null {
 }
 
 function getActiveSlash(input: string, cursor: number): ActiveSlash | null {
-	if (cursor < 0 || cursor > input.length) {
-		return null;
-	}
-	const left = input.slice(0, cursor);
-	const slashIndex = left.lastIndexOf("/");
-	if (slashIndex === -1) {
+	if (cursor <= 0 || cursor > input.length) {
 		return null;
 	}
 	// The sidecar only runs a command that starts the trimmed prompt, so a
 	// mid-sentence slash is plain text.
-	if (left.slice(0, slashIndex).trim() !== "") {
+	const prefix = /^\s*\//.exec(input)?.[0].length;
+	if (prefix === undefined || prefix > cursor) {
 		return null;
 	}
-	const query = left.slice(slashIndex + 1);
+	const query = input.slice(prefix, cursor);
 	// No whitespace allowed inside the query — once the user typed a space
 	// the slash command has been committed.
-	if (/\s/.test(query)) {
+	if (/[\s/]/.test(query)) {
 		return null;
 	}
-	return { slashIndex, query };
+	return { slashIndex: prefix - 1, query };
 }
 
 /**
@@ -1477,6 +1472,7 @@ function ChatInputBarImpl({
 							}
 							aria-expanded={slashOpen || mentionOpen}
 							aria-haspopup="listbox"
+							className="cline-prompt-input"
 							highlights={composerHighlights}
 							variant={variant}
 							onChange={(e) => {

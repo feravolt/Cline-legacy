@@ -325,6 +325,13 @@ function serveWeb(request) {
 		if (candidate !== webRoot && !candidate.startsWith(webRoot + sep)) {
 			return new Response("Forbidden", { status: 403 });
 		}
+		// Next's hashed assets have an exact filename. Let the asynchronous
+		// file loader open it directly instead of first statting it on the UI path.
+		if (path.startsWith("/_next/static/")) {
+			return net.fetch(pathToFileURL(candidate).href).catch(
+				() => new Response("Not found", { status: 404 }),
+			);
+		}
 		const candidates = path.endsWith("/")
 			? [join(candidate, "index.html"), candidate + ".html"]
 			: [candidate, candidate + ".html", join(candidate, "index.html")];
@@ -603,6 +610,7 @@ async function startChat() {
 			sandbox: true,
 			contextIsolation: true,
 			nodeIntegration: false,
+			spellcheck: false,
 			backgroundThrottling: !profileSwitch,
 			offscreen: profileSwitch,
 		},

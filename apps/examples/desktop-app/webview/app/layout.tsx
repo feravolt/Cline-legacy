@@ -44,6 +44,13 @@ export default function RootLayout({
 		>
 			<head>
 				<script
+					// biome-ignore lint/security/noDangerouslySetInnerHtml: static bootstrap avoids a repaint when the Legacy shell starts
+					dangerouslySetInnerHTML={{
+						__html:
+							'if(location.protocol==="cline:"&&location.host==="desktop")document.documentElement.setAttribute("data-cline-legacy", "")',
+					}}
+				/>
+				<script
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: static bootstrap must run before the first paint
 					dangerouslySetInnerHTML={{
 						__html: APP_FONT_SIZE_BOOTSTRAP_SCRIPT,

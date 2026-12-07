@@ -56,13 +56,16 @@ jobs:
       - name: Test chat usage indicators and prompt history
         working-directory: apps/examples/desktop-app
         run: bunx vitest run webview/components/views/chat/chat-input-bar.test.tsx -t 'prompt history|keeps context usage next to the independent Codex account quota' --config vitest.config.ts
+      - name: Test Legacy history polling and composer tokens
+        working-directory: apps/examples/desktop-app
+        run: bunx vitest run webview/hooks/use-session-history.test.tsx webview/lib/composer-tokens.test.ts --config vitest.config.ts
       - run: bun -F '@cline/code' build:web
       - name: Test ask-question activity and expiry
         working-directory: apps/examples/desktop-app
         run: bunx vitest run sidecar/context.test.ts sidecar/hub-startup.test.ts sidecar/session-data/messages.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
       - name: Test composing an answer and transcript scrolling
         working-directory: sdk/packages/ui
-        run: bunx vitest run tests/agent-ask-question.test.tsx tests/message-scroller.test.tsx
+        run: bunx vitest run tests/agent-composer.test.tsx tests/agent-ask-question.test.tsx tests/message-scroller.test.tsx
       - name: Package Cline and its harness
         shell: pwsh
         run: |

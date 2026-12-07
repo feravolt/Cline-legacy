@@ -100,6 +100,21 @@ html[data-windows-custom-titlebar] [data-slot="toast-viewport"] {
 	animation: cline-view-enter 180ms ease-out;
 }
 
+/* Keep scrolling and input from repainting blurred layers on Legacy GPUs. */
+[data-cline-legacy] :where([class*="backdrop-blur-"]) {
+	backdrop-filter: none;
+}
+
+[data-cline-legacy] .cline-view-enter {
+	animation: none;
+}
+
+[data-cline-legacy] textarea.cline-prompt-input {
+	/* Keep the transcript and composer chrome out of textarea relayouts. */
+	field-sizing: fixed;
+	height: 7.5rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.cline-view-enter {
 		animation: none;
