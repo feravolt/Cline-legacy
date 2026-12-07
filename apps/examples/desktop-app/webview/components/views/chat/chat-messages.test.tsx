@@ -53,28 +53,55 @@ async function renderMessages(
 }
 
 describe("Legacy transcript pages", () => {
-	it("renders the tail, keeps older rows accessible, and resets on switch", async () => {
+	it("preserves the visible row while revealing older history and resets on switch", async () => {
 		const messages = Array.from({ length: 80 }, (_, index): ChatMessage => ({
 			id: `row-${index}`,
 			sessionId: "session-1",
-			role: "assistant",
+			role: index % 2 === 0 ? "user" : "assistant",
 			content: `Message #${index}.`,
 			createdAt: index + 1,
 		}));
 		vi.stubGlobal("clineLegacy", {});
 		try {
 			await renderMessages(messages.slice(-8), { isHistoryPreview: true });
-			await renderMessages(messages);
+			await renderMessages(messages, { importedFromTool: "codex" });
 			expect(container.textContent).toContain("Message #79.");
 			expect(container.textContent).not.toContain("Message #47.");
-			const older = () => [...container.querySelectorAll("button")].find(
-				(button) => button.textContent === "Show older messages",
+			const viewport = container.querySelector<HTMLElement>(
+				'[data-slot="message-scroller-viewport"]',
+			);
+			if (!viewport) throw new Error("Missing transcript viewport");
+			const rows = () => [...viewport.querySelectorAll("[data-message-id]")];
+			const older = () =>
+				[...viewport.querySelectorAll("button")].find(
+					(button) => button.textContent === "Show older messages",
+				);
+			vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+				function (this: HTMLElement) {
+					const index = rows().indexOf(this);
+					const headerHeight = older() ? 160 : 120;
+					const top =
+						index < 0 ? 0 : headerHeight + index * 100 - viewport.scrollTop;
+					return new DOMRect(0, top, 800, index < 0 ? 400 : 100);
+				},
 			);
 			for (const oldest of [16, 0]) {
 				const button = older();
-				expect(button).toBeDefined();
-				await act(async () => button?.click());
+				if (!button) throw new Error("Missing older messages button");
+				await act(async () => {
+					viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+					viewport.scrollTop = 180;
+					viewport.dispatchEvent(new Event("scroll"));
+				});
+				const firstVisible = rows()[0];
+				expect(firstVisible.getAttribute("data-message-id")).toBe(
+					`row-${oldest + 32}`,
+				);
+				const top = firstVisible.getBoundingClientRect().top;
+				await act(async () => button.click());
 				expect(container.textContent).toContain(`Message #${oldest}.`);
+				expect(firstVisible.isConnected).toBe(true);
+				expect(firstVisible.getBoundingClientRect().top).toBe(top);
 			}
 			expect(older()).toBeUndefined();
 			await renderMessages(messages.map((message) => ({ ...message, sessionId: "session-2" })), {

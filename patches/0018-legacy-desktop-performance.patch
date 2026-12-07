@@ -22,17 +22,18 @@ index 898a3d0..39b35aa 100644
          working-directory: sdk/packages/ui
          run: bunx vitest run tests/agent-ask-question.test.tsx
 diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
-index 0ec1f1a..9c525f4 100644
+index 0ec1f1a..b3017b9 100644
 --- a/apps/examples/desktop-app/legacy/CHANGELOG.md
 +++ b/apps/examples/desktop-app/legacy/CHANGELOG.md
-@@ -1,5 +1,12 @@
+@@ -1,5 +1,13 @@
  # Cline Legacy
  
 +## 0.0.51-legacy.11
 +
-+- Длинный чат сначала показывает последние 32 строки. Более ранние строки текущего окна истории доступны кнопкой над чатом; это не меняет историю на диске и контекст модели.
++- Длинный чат сначала показывает последние 32 строки. Кнопка над чатом добавляет более ранние строки, сохраняя позицию прокрутки. Это не меняет историю на диске или контекст модели.
 +- Содержимое свёрнутых блоков инструментов строится при раскрытии, а sidecar повторно использует манифест сессии и не сериализует вход завершённого инструмента дважды.
 +- Legacy не запускает необязательный прогрев Git при старте, использует кэш компиляции Node при повторном запуске и даёт Hub больше времени на медленных машинах.
++- При полном выходе Legacy штатно останавливает локальный Hub своего профиля.
 +- Перенесены исправления разбитых по чанкам символов UTF-8 в хуках и точного чтения имён файлов из ripgrep (cline/cline#15997 и #15998).
 +
  ## 0.0.51-legacy.10
@@ -140,7 +141,7 @@ index c2c2334..ceec909 100644
  			}
  		}, this.timeoutMs);
 diff --git a/apps/examples/desktop-app/sidecar/index.ts b/apps/examples/desktop-app/sidecar/index.ts
-index 6515cd3..ae0f6b7 100644
+index 6515cd3..dd838ee 100644
 --- a/apps/examples/desktop-app/sidecar/index.ts
 +++ b/apps/examples/desktop-app/sidecar/index.ts
 @@ -1,4 +1,5 @@
@@ -149,7 +150,20 @@ index 6515cd3..ae0f6b7 100644
  import { homedir } from "node:os";
  import { join } from "node:path";
  import {
-@@ -95,7 +96,9 @@ async function main(desktopCliPath?: string) {
+@@ -6,10 +7,12 @@ import {
+ 	createClineTelemetryServiceConfig,
+ 	ensureLoginShellPath,
+ 	readGlobalSettings,
++	resolveProductionHubOwnerContext,
+ 	setHomeDirIfUnset,
+ 	setHubDaemonLauncher,
+ 	setModelToolEnabledGlobally,
+ 	setPluginSandboxLauncher,
++	stopLocalHubServerGracefully,
+ 	watchManagedHubBuildMismatch,
+ } from "@cline/core";
+ import {
+@@ -95,7 +98,9 @@ async function main(desktopCliPath?: string) {
  		});
  	}
  
@@ -160,7 +174,7 @@ index 6515cd3..ae0f6b7 100644
  
  	const setUpLocalHub = async (): Promise<void> => {
  		observability.logger.log(
-@@ -122,7 +125,13 @@ async function main(desktopCliPath?: string) {
+@@ -122,7 +127,13 @@ async function main(desktopCliPath?: string) {
  	};
  	ctx.hubStartup = new HubStartup(
  		setUpLocalHub,
@@ -175,7 +189,7 @@ index 6515cd3..ae0f6b7 100644
  		(error) => {
  			observability.logger.error?.("Local Hub startup failed", { error });
  			captureSdkError(observability.telemetry, {
-@@ -132,6 +141,7 @@ async function main(desktopCliPath?: string) {
+@@ -132,6 +143,7 @@ async function main(desktopCliPath?: string) {
  				handled: true,
  			});
  		},
@@ -183,7 +197,25 @@ index 6515cd3..ae0f6b7 100644
  	);
  
  	let shuttingDown = false;
-@@ -294,6 +304,7 @@ async function runEntrypoint(): Promise<void> {
+@@ -147,7 +159,16 @@ async function main(desktopCliPath?: string) {
+ 				try {
+ 					await disposeSidecarContext(ctx, reason);
+ 				} finally {
+-					await observability.dispose();
++					try {
++						// Stop only the Hub belonging to the native Legacy profile.
++						if (legacyOrigin && process.env.CLINE_HUB_DISCOVERY_PATH?.trim()) {
++							await stopLocalHubServerGracefully(
++								resolveProductionHubOwnerContext(),
++							);
++						}
++					} finally {
++						await observability.dispose();
++					}
+ 				}
+ 			})(),
+ 			SHUTDOWN_TIMEOUT_MS,
+@@ -294,6 +315,7 @@ async function runEntrypoint(): Promise<void> {
  			command: process.execPath,
  			args: [join(legacyRoot, "hub.mjs")],
  			env: { ELECTRON_RUN_AS_NODE: "1" },
@@ -360,36 +392,63 @@ index dc06a43..4b82636 100644
  }
  
 diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
-index 2bdab44..e9c249a 100644
+index 2bdab44..c4443c8 100644
 --- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
 +++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
-@@ -52,6 +52,44 @@ async function renderMessages(
+@@ -52,6 +52,71 @@ async function renderMessages(
  	});
  }
  
 +describe("Legacy transcript pages", () => {
-+	it("renders the tail, keeps older rows accessible, and resets on switch", async () => {
++	it("preserves the visible row while revealing older history and resets on switch", async () => {
 +		const messages = Array.from({ length: 80 }, (_, index): ChatMessage => ({
 +			id: `row-${index}`,
 +			sessionId: "session-1",
-+			role: "assistant",
++			role: index % 2 === 0 ? "user" : "assistant",
 +			content: `Message #${index}.`,
 +			createdAt: index + 1,
 +		}));
 +		vi.stubGlobal("clineLegacy", {});
 +		try {
 +			await renderMessages(messages.slice(-8), { isHistoryPreview: true });
-+			await renderMessages(messages);
++			await renderMessages(messages, { importedFromTool: "codex" });
 +			expect(container.textContent).toContain("Message #79.");
 +			expect(container.textContent).not.toContain("Message #47.");
-+			const older = () => [...container.querySelectorAll("button")].find(
-+				(button) => button.textContent === "Show older messages",
++			const viewport = container.querySelector<HTMLElement>(
++				'[data-slot="message-scroller-viewport"]',
++			);
++			if (!viewport) throw new Error("Missing transcript viewport");
++			const rows = () => [...viewport.querySelectorAll("[data-message-id]")];
++			const older = () =>
++				[...viewport.querySelectorAll("button")].find(
++					(button) => button.textContent === "Show older messages",
++				);
++			vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
++				function (this: HTMLElement) {
++					const index = rows().indexOf(this);
++					const headerHeight = older() ? 160 : 120;
++					const top =
++						index < 0 ? 0 : headerHeight + index * 100 - viewport.scrollTop;
++					return new DOMRect(0, top, 800, index < 0 ? 400 : 100);
++				},
 +			);
 +			for (const oldest of [16, 0]) {
 +				const button = older();
-+				expect(button).toBeDefined();
-+				await act(async () => button?.click());
++				if (!button) throw new Error("Missing older messages button");
++				await act(async () => {
++					viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
++					viewport.scrollTop = 180;
++					viewport.dispatchEvent(new Event("scroll"));
++				});
++				const firstVisible = rows()[0];
++				expect(firstVisible.getAttribute("data-message-id")).toBe(
++					`row-${oldest + 32}`,
++				);
++				const top = firstVisible.getBoundingClientRect().top;
++				await act(async () => button.click());
 +				expect(container.textContent).toContain(`Message #${oldest}.`);
++				expect(firstVisible.isConnected).toBe(true);
++				expect(firstVisible.getBoundingClientRect().top).toBe(top);
 +			}
 +			expect(older()).toBeUndefined();
 +			await renderMessages(messages.map((message) => ({ ...message, sessionId: "session-2" })), {
@@ -409,7 +468,7 @@ index 2bdab44..e9c249a 100644
  	it("keeps the recovery action when the error is already in the transcript", async () => {
  		const onClick = vi.fn();
 diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
-index d379b63..9013561 100644
+index d379b63..59f4c70 100644
 --- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
 +++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
 @@ -11,7 +11,15 @@ import {
@@ -446,7 +505,7 @@ index d379b63..9013561 100644
  type ChatMessagesProps = {
  	sessionId: string | null;
  	status: ChatSessionStatus;
-@@ -253,6 +264,56 @@ function ChatMessagesImpl({
+@@ -253,6 +264,49 @@ function ChatMessagesImpl({
  			}),
  		[messages, collapseTrailingRun],
  	);
@@ -460,25 +519,20 @@ index d379b63..9013561 100644
 +	// Keep already visited rows mounted as new content streams in. Only an
 +	// explicit session change resets the initial render budget.
 +	const shownStart = useRef<{ sessionId: string | null; index: number } | null>(null);
-+	const suggestedStart = isLegacyDesktopAvailable()
++	const isLegacy = isLegacyDesktopAvailable();
++	const suggestedStart = isLegacy
 +		? Math.max(0, renderItems.length - visibleCount)
 +		: 0;
 +	const firstVisibleItem =
 +		shownStart.current?.sessionId === sessionId
 +			? Math.min(shownStart.current.index, suggestedStart)
 +			: suggestedStart;
-+	const prependAnchor = useRef<{ row: Element; viewport: Element; top: number } | null>(null);
 +	useLayoutEffect(() => {
 +		// A short preview must not cause the full history to mount on arrival.
 +		shownStart.current =
 +			!isHistoryPreview && renderItems.length > 0
 +				? { sessionId, index: firstVisibleItem }
 +				: null;
-+		const anchor = prependAnchor.current;
-+		prependAnchor.current = null;
-+		if (anchor?.row.isConnected) {
-+			anchor.viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-+		}
 +	}, [firstVisibleItem, isHistoryPreview, renderItems.length, sessionId]);
 +	const visibleOutlineMessages = useMemo(() => {
 +		if (firstVisibleItem === 0) return messages;
@@ -491,33 +545,56 @@ index d379b63..9013561 100644
 +		}
 +		return visible;
 +	}, [firstVisibleItem, messages, renderItems]);
-+	const showOlderMessages = (button: HTMLButtonElement) => {
-+		const container = button.closest('[data-slot="message-scroller-item"]');
-+		const viewport = container?.closest('[data-slot="message-scroller-viewport"]');
-+		const row = container?.nextElementSibling;
-+		if (row && viewport) {
-+			prependAnchor.current = { row, viewport, top: row.getBoundingClientRect().top };
-+		}
++	const showOlderMessages = () => {
 +		setTranscriptPage({ sessionId, extra: renderItems.length - firstVisibleItem });
 +	};
++	const showOlderButton = firstVisibleItem > 0 && !isHistoryPreview;
++	const legacyImportNotice = isLegacy && importedFromTool;
++	const showTranscriptHeader =
++		!showIdleDetails && (showOlderButton || legacyImportNotice);
  	const isRunActive =
  		!isHistoryPreview &&
  		(status === "starting" || status === "running" || status === "stopping");
-@@ -596,7 +657,18 @@ function ChatMessagesImpl({
+@@ -581,22 +635,40 @@ function ChatMessagesImpl({
+ 			<MessageScroller className="isolate h-full min-h-0 min-w-0">
+ 				<MessageScrollerViewport
+ 					aria-label={t("Agent conversation")}
+-					className="h-full min-h-0 min-w-0"
++					className={cn(
++						"h-full min-h-0 min-w-0",
++						isLegacy && "[overflow-anchor:none]",
++					)}
+ 				>
++					{/* The scroller must see the first old message move, not a fixed header. */}
++					{showTranscriptHeader ? (
++						<div className="mx-auto flex w-full max-w-[calc(var(--breakpoint-lg)+3rem)] flex-col items-start gap-4 pt-6 pl-12 pr-6">
++							{legacyImportNotice ? (
++								<ImportedSessionNotice tool={legacyImportNotice} />
++							) : null}
++							{showOlderButton ? (
++								<Button variant="outline" onClick={showOlderMessages}>
++									{t("Show older messages")}
++								</Button>
++							) : null}
++						</div>
++					) : null}
+ 					<MessageScrollerContent
+ 						className={cn(
+ 							"mx-auto w-full min-w-0 max-w-[calc(var(--breakpoint-lg)+3rem)] gap-4",
+-							showIdleDetails ? "p-0" : "pt-6 pb-16 pl-12 pr-6",
++							showIdleDetails ? "p-0" : "pb-16 pl-12 pr-6",
++							!showIdleDetails && (showTranscriptHeader ? "pt-4" : "pt-6"),
+ 						)}
+ 					>
+ 						{showIdleDetails ? null : (
+ 							<>
+-								{importedFromTool ? (
++								{importedFromTool && !isLegacy ? (
+ 									<MessageScrollerItem messageId="imported-session">
  										<ImportedSessionNotice tool={importedFromTool} />
  									</MessageScrollerItem>
  								) : null}
 -								{renderItems.map((item, itemIndex) => {
-+								{firstVisibleItem > 0 && !isHistoryPreview ? (
-+									<MessageScrollerItem messageId="older-transcript">
-+										<Button
-+											variant="outline"
-+											onClick={(event) => showOlderMessages(event.currentTarget)}
-+										>
-+											{t("Show older messages")}
-+										</Button>
-+									</MessageScrollerItem>
-+								) : null}
 +								{renderItems.slice(firstVisibleItem).map((item, visibleIndex) => {
 +									const itemIndex = firstVisibleItem + visibleIndex;
  									// Working rows — live (`run`) or folded (`work`) — render

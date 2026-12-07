@@ -274,25 +274,20 @@ function ChatMessagesImpl({
 	// Keep already visited rows mounted as new content streams in. Only an
 	// explicit session change resets the initial render budget.
 	const shownStart = useRef<{ sessionId: string | null; index: number } | null>(null);
-	const suggestedStart = isLegacyDesktopAvailable()
+	const isLegacy = isLegacyDesktopAvailable();
+	const suggestedStart = isLegacy
 		? Math.max(0, renderItems.length - visibleCount)
 		: 0;
 	const firstVisibleItem =
 		shownStart.current?.sessionId === sessionId
 			? Math.min(shownStart.current.index, suggestedStart)
 			: suggestedStart;
-	const prependAnchor = useRef<{ row: Element; viewport: Element; top: number } | null>(null);
 	useLayoutEffect(() => {
 		// A short preview must not cause the full history to mount on arrival.
 		shownStart.current =
 			!isHistoryPreview && renderItems.length > 0
 				? { sessionId, index: firstVisibleItem }
 				: null;
-		const anchor = prependAnchor.current;
-		prependAnchor.current = null;
-		if (anchor?.row.isConnected) {
-			anchor.viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-		}
 	}, [firstVisibleItem, isHistoryPreview, renderItems.length, sessionId]);
 	const visibleOutlineMessages = useMemo(() => {
 		if (firstVisibleItem === 0) return messages;
@@ -305,15 +300,13 @@ function ChatMessagesImpl({
 		}
 		return visible;
 	}, [firstVisibleItem, messages, renderItems]);
-	const showOlderMessages = (button: HTMLButtonElement) => {
-		const container = button.closest('[data-slot="message-scroller-item"]');
-		const viewport = container?.closest('[data-slot="message-scroller-viewport"]');
-		const row = container?.nextElementSibling;
-		if (row && viewport) {
-			prependAnchor.current = { row, viewport, top: row.getBoundingClientRect().top };
-		}
+	const showOlderMessages = () => {
 		setTranscriptPage({ sessionId, extra: renderItems.length - firstVisibleItem });
 	};
+	const showOlderButton = firstVisibleItem > 0 && !isHistoryPreview;
+	const legacyImportNotice = isLegacy && importedFromTool;
+	const showTranscriptHeader =
+		!showIdleDetails && (showOlderButton || legacyImportNotice);
 	const isRunActive =
 		!isHistoryPreview &&
 		(status === "starting" || status === "running" || status === "stopping");
@@ -642,29 +635,36 @@ function ChatMessagesImpl({
 			<MessageScroller className="isolate h-full min-h-0 min-w-0">
 				<MessageScrollerViewport
 					aria-label={t("Agent conversation")}
-					className="h-full min-h-0 min-w-0"
+					className={cn(
+						"h-full min-h-0 min-w-0",
+						isLegacy && "[overflow-anchor:none]",
+					)}
 				>
+					{/* The scroller must see the first old message move, not a fixed header. */}
+					{showTranscriptHeader ? (
+						<div className="mx-auto flex w-full max-w-[calc(var(--breakpoint-lg)+3rem)] flex-col items-start gap-4 pt-6 pl-12 pr-6">
+							{legacyImportNotice ? (
+								<ImportedSessionNotice tool={legacyImportNotice} />
+							) : null}
+							{showOlderButton ? (
+								<Button variant="outline" onClick={showOlderMessages}>
+									{t("Show older messages")}
+								</Button>
+							) : null}
+						</div>
+					) : null}
 					<MessageScrollerContent
 						className={cn(
 							"mx-auto w-full min-w-0 max-w-[calc(var(--breakpoint-lg)+3rem)] gap-4",
-							showIdleDetails ? "p-0" : "pt-6 pb-16 pl-12 pr-6",
+							showIdleDetails ? "p-0" : "pb-16 pl-12 pr-6",
+							!showIdleDetails && (showTranscriptHeader ? "pt-4" : "pt-6"),
 						)}
 					>
 						{showIdleDetails ? null : (
 							<>
-								{importedFromTool ? (
+								{importedFromTool && !isLegacy ? (
 									<MessageScrollerItem messageId="imported-session">
 										<ImportedSessionNotice tool={importedFromTool} />
-									</MessageScrollerItem>
-								) : null}
-								{firstVisibleItem > 0 && !isHistoryPreview ? (
-									<MessageScrollerItem messageId="older-transcript">
-										<Button
-											variant="outline"
-											onClick={(event) => showOlderMessages(event.currentTarget)}
-										>
-											{t("Show older messages")}
-										</Button>
 									</MessageScrollerItem>
 								) : null}
 								{renderItems.slice(firstVisibleItem).map((item, visibleIndex) => {

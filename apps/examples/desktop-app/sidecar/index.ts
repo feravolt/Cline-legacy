@@ -7,10 +7,12 @@ import {
 	createClineTelemetryServiceConfig,
 	ensureLoginShellPath,
 	readGlobalSettings,
+	resolveProductionHubOwnerContext,
 	setHomeDirIfUnset,
 	setHubDaemonLauncher,
 	setModelToolEnabledGlobally,
 	setPluginSandboxLauncher,
+	stopLocalHubServerGracefully,
 	watchManagedHubBuildMismatch,
 } from "@cline/core";
 import {
@@ -157,7 +159,16 @@ async function main(desktopCliPath?: string) {
 				try {
 					await disposeSidecarContext(ctx, reason);
 				} finally {
-					await observability.dispose();
+					try {
+						// Stop only the Hub belonging to the native Legacy profile.
+						if (legacyOrigin && process.env.CLINE_HUB_DISCOVERY_PATH?.trim()) {
+							await stopLocalHubServerGracefully(
+								resolveProductionHubOwnerContext(),
+							);
+						}
+					} finally {
+						await observability.dispose();
+					}
 				}
 			})(),
 			SHUTDOWN_TIMEOUT_MS,
