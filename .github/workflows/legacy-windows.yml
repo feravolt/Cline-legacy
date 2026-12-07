@@ -60,9 +60,9 @@ jobs:
       - name: Test ask-question activity and expiry
         working-directory: apps/examples/desktop-app
         run: bunx vitest run sidecar/context.test.ts sidecar/hub-startup.test.ts sidecar/session-data/messages.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
-      - name: Test composing an answer
+      - name: Test composing an answer and transcript scrolling
         working-directory: sdk/packages/ui
-        run: bunx vitest run tests/agent-ask-question.test.tsx
+        run: bunx vitest run tests/agent-ask-question.test.tsx tests/message-scroller.test.tsx
       - name: Package Cline and its harness
         shell: pwsh
         run: |

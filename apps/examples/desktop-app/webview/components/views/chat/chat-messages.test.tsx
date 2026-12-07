@@ -85,7 +85,7 @@ describe("Legacy transcript pages", () => {
 					return new DOMRect(0, top, 800, index < 0 ? 400 : 100);
 				},
 			);
-			for (const oldest of [16, 0]) {
+			for (const [previousOldest, oldest] of [[48, 16], [16, 0]]) {
 				const button = older();
 				if (!button) throw new Error("Missing older messages button");
 				await act(async () => {
@@ -95,7 +95,7 @@ describe("Legacy transcript pages", () => {
 				});
 				const firstVisible = rows()[0];
 				expect(firstVisible.getAttribute("data-message-id")).toBe(
-					`row-${oldest + 32}`,
+					`row-${previousOldest}`,
 				);
 				const top = firstVisible.getBoundingClientRect().top;
 				await act(async () => button.click());

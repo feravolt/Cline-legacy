@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
-index 898a3d0..39b35aa 100644
+index 898a3d0..007c885 100644
 --- a/.github/workflows/legacy-windows.yml
 +++ b/.github/workflows/legacy-windows.yml
 @@ -44,6 +44,9 @@ jobs:
@@ -12,15 +12,20 @@ index 898a3d0..39b35aa 100644
        - name: Test the managed FreeLLM catalog
          working-directory: sdk/packages/core
          run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
-@@ -56,7 +59,7 @@ jobs:
+@@ -56,10 +59,10 @@ jobs:
        - run: bun -F '@cline/code' build:web
        - name: Test ask-question activity and expiry
          working-directory: apps/examples/desktop-app
 -        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
+-      - name: Test composing an answer
 +        run: bunx vitest run sidecar/context.test.ts sidecar/hub-startup.test.ts sidecar/session-data/messages.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
-       - name: Test composing an answer
++      - name: Test composing an answer and transcript scrolling
          working-directory: sdk/packages/ui
-         run: bunx vitest run tests/agent-ask-question.test.tsx
+-        run: bunx vitest run tests/agent-ask-question.test.tsx
++        run: bunx vitest run tests/agent-ask-question.test.tsx tests/message-scroller.test.tsx
+       - name: Package Cline and its harness
+         shell: pwsh
+         run: |
 diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
 index 0ec1f1a..b3017b9 100644
 --- a/apps/examples/desktop-app/legacy/CHANGELOG.md
@@ -392,7 +397,7 @@ index dc06a43..4b82636 100644
  }
  
 diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
-index 2bdab44..c4443c8 100644
+index 2bdab44..d664357 100644
 --- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
 +++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
 @@ -52,6 +52,71 @@ async function renderMessages(
@@ -432,7 +437,7 @@ index 2bdab44..c4443c8 100644
 +					return new DOMRect(0, top, 800, index < 0 ? 400 : 100);
 +				},
 +			);
-+			for (const oldest of [16, 0]) {
++			for (const [previousOldest, oldest] of [[48, 16], [16, 0]]) {
 +				const button = older();
 +				if (!button) throw new Error("Missing older messages button");
 +				await act(async () => {
@@ -442,7 +447,7 @@ index 2bdab44..c4443c8 100644
 +				});
 +				const firstVisible = rows()[0];
 +				expect(firstVisible.getAttribute("data-message-id")).toBe(
-+					`row-${oldest + 32}`,
++					`row-${previousOldest}`,
 +				);
 +				const top = firstVisible.getBoundingClientRect().top;
 +				await act(async () => button.click());
