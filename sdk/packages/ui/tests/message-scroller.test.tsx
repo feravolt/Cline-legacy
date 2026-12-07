@@ -14,28 +14,41 @@ import {
 
 let container: HTMLDivElement;
 let root: Root;
+let rowHeights: Map<string, number>;
 const history = ["user-first", "answer-first", "user-second", "answer-second"];
+
+function rowHeight(row: Element) {
+	return rowHeights.get(row.getAttribute("data-message-id") ?? "") ?? 400;
+}
 
 beforeEach(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	container = document.createElement("div");
 	document.body.appendChild(container);
 	root = createRoot(container);
+	rowHeights = new Map();
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
 	vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
-		function (this: HTMLElement) {
-			return container.querySelectorAll("[data-message-id]").length * 400;
-		},
+		() =>
+			[...container.querySelectorAll("[data-message-id]")].reduce(
+				(height, row) => height + rowHeight(row),
+				0,
+			),
 	);
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		function (this: HTMLElement) {
 			const rows = [...container.querySelectorAll("[data-message-id]")];
 			const index = rows.indexOf(this);
-			const top = index < 0 ? 0 : index * 400 - viewport().scrollTop;
+			const top =
+				index < 0
+					? 0
+					: rows.slice(0, index).reduce((sum, row) => sum + rowHeight(row), 0) -
+						viewport().scrollTop;
+			const height = rowHeight(this);
 			return {
 				top,
-				bottom: top + 400,
-				height: 400,
+				bottom: top + height,
+				height,
 				left: 0,
 				right: 800,
 				width: 800,
@@ -59,6 +72,7 @@ afterEach(async () => {
 	await act(async () => root.unmount());
 	container.remove();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 function viewport() {
@@ -160,6 +174,41 @@ describe("MessageScroller turn identity", () => {
 		expect(viewport().scrollTop).toBe(restoredOffset);
 	});
 
+	it("keeps the same row at its reading offset as prepended content reflows", async () => {
+		const resizeCallbacks: Array<() => void> = [];
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				constructor(callback: () => void) {
+					resizeCallbacks.push(callback);
+				}
+				observe() {}
+				disconnect() {}
+			},
+		);
+		const resizeOlderRow = async (height: number) => {
+			await act(async () => {
+				rowHeights.set("answer-older", height);
+				for (const resize of resizeCallbacks) resize();
+				await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+			});
+		};
+		await renderRows(history);
+		await readAt(600);
+		const anchor = container.querySelector('[data-message-id="answer-first"]');
+		const top = anchor?.getBoundingClientRect().top;
+		expect(top).toBe(-200);
+		await renderRows(["user-older", "answer-older", ...history]);
+		expect(anchor?.getBoundingClientRect().top).toBe(top);
+		await resizeOlderRow(200);
+		expect(anchor?.getBoundingClientRect().top).toBe(top);
+		await resizeOlderRow(900);
+		expect(anchor?.getBoundingClientRect().top).toBe(top);
+		await readAt(500);
+		await resizeOlderRow(300);
+		expect(viewport().scrollTop).toBe(500);
+	});
+
 	it("anchors subsequent submissions after acknowledgment and output replacement", async () => {
 		await renderRows(history);
 		await renderRows([...history, "user-optimistic", "thinking"]);
@@ -174,8 +223,6 @@ describe("MessageScroller turn identity", () => {
 });
 
 describe("MessageScrollerButton", () => {
-	afterEach(() => vi.unstubAllGlobals());
-
 	it.each([
 		{ reducedMotion: false, behavior: "smooth" },
 		{ reducedMotion: true, behavior: "auto" },
