@@ -35,6 +35,8 @@
 
 [0017](0017-desktop-prompt-history.patch) добавляет навигацию по отправленным сообщениям в поле ввода Desktop. Применяется после 0016 командой `git apply`.
 
+[0018](0018-legacy-desktop-performance.patch) добавляет в `0.0.51-legacy.11` постраничную отрисовку длинного чата, уменьшает работу при загрузке истории и старте Legacy, переносит исправления UTF-8 из `cline/cline#15997` и `#15998`. Применяется после 0017 командой `git apply`.
+
 Три файла с именами зависимостей (`@opentui-ui/dialog`, `@shadcn/react`, `ollama-ai-provider-v2`) уже входят в официальный тег и используются Bun. [Патч для официального NSIS](upstream-windows-installer-requirements.patch) предназначен для ветки `main` официального Cline. В Legacy используется собственный установщик из 0001 и 0006. [Сравнение ветки официального патча](https://github.com/cline/cline/compare/main...aktalascloud:fix/windows-desktop-installer-requirements)
 
 ## Экспериментальные патчи Electron для Penryn

@@ -1,0 +1,759 @@
+diff --git a/.github/workflows/legacy-windows.yml b/.github/workflows/legacy-windows.yml
+index 898a3d0..39b35aa 100644
+--- a/.github/workflows/legacy-windows.yml
++++ b/.github/workflows/legacy-windows.yml
+@@ -44,6 +44,9 @@ jobs:
+       - name: Test streamed tool call correlation
+         working-directory: sdk/packages/agents
+         run: bunx vitest run src/agent-runtime.test.ts
++      - name: Test upstream UTF-8 and workspace indexing fixes
++        working-directory: sdk/packages/core
++        run: bunx vitest run src/hooks/subprocess-runner.test.ts src/services/workspace/file-indexer.test.ts --config vitest.config.ts
+       - name: Test the managed FreeLLM catalog
+         working-directory: sdk/packages/core
+         run: bunx vitest run src/services/providers/local-provider-service.test.ts -t FreeLLM --config vitest.config.ts
+@@ -56,7 +59,7 @@ jobs:
+       - run: bun -F '@cline/code' build:web
+       - name: Test ask-question activity and expiry
+         working-directory: apps/examples/desktop-app
+-        run: bunx vitest run sidecar/context.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
++        run: bunx vitest run sidecar/context.test.ts sidecar/hub-startup.test.ts sidecar/session-data/messages.test.ts webview/hooks/use-chat-session.test.tsx webview/components/views/chat/chat-messages.test.tsx webview/components/views/chat/messages/tool-summaries.test.ts webview/components/views/chat/messages/group-messages.test.ts --config vitest.config.ts
+       - name: Test composing an answer
+         working-directory: sdk/packages/ui
+         run: bunx vitest run tests/agent-ask-question.test.tsx
+diff --git a/apps/examples/desktop-app/legacy/CHANGELOG.md b/apps/examples/desktop-app/legacy/CHANGELOG.md
+index 0ec1f1a..9c525f4 100644
+--- a/apps/examples/desktop-app/legacy/CHANGELOG.md
++++ b/apps/examples/desktop-app/legacy/CHANGELOG.md
+@@ -1,5 +1,12 @@
+ # Cline Legacy
+ 
++## 0.0.51-legacy.11
++
++- Длинный чат сначала показывает последние 32 строки. Более ранние строки текущего окна истории доступны кнопкой над чатом; это не меняет историю на диске и контекст модели.
++- Содержимое свёрнутых блоков инструментов строится при раскрытии, а sidecar повторно использует манифест сессии и не сериализует вход завершённого инструмента дважды.
++- Legacy не запускает необязательный прогрев Git при старте, использует кэш компиляции Node при повторном запуске и даёт Hub больше времени на медленных машинах.
++- Перенесены исправления разбитых по чанкам символов UTF-8 в хуках и точного чтения имён файлов из ripgrep (cline/cline#15997 и #15998).
++
+ ## 0.0.51-legacy.10
+ 
+ - Стрелки ↑ и ↓ в начале поля ввода позволяют подставить текст ранее отправленных сообщений текущего чата и вернуться к черновику.
+diff --git a/apps/examples/desktop-app/legacy/README.md b/apps/examples/desktop-app/legacy/README.md
+index 82e5451..3e01f63 100644
+--- a/apps/examples/desktop-app/legacy/README.md
++++ b/apps/examples/desktop-app/legacy/README.md
+@@ -1,4 +1,4 @@
+-# Cline Legacy 0.0.51-legacy.10
++# Cline Legacy 0.0.51-legacy.11
+ 
+ Неофициальная сборка Cline Desktop для 64-битных Windows 7 SP1, 8 и 8.1. Целевой процессор — Intel Core 2 Duo P9700 (Penryn, 2 ядра, SSE4.1). Интерфейс и SDK взяты из тега `desktop-v0.0.51`; также влиты последующие коммиты официального `main` до `fa6a345` включительно.
+ 
+@@ -42,7 +42,7 @@ bun -F @cline/code build:web
+ bun apps/examples/desktop-app/legacy/package.mts C:\Build\ElectronLegacy C:\Build\NSIS\makensis.exe ..\dist
+ ```
+ 
+-Результат — `Cline_0.0.51-legacy.10_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
++Результат — `Cline_0.0.51-legacy.11_x64-setup.exe`. На GitHub Actions используется тот же процесс, без сборки Electron или Chromium. После упаковки для повторной сборки заново выполните `build:web`, чтобы восстановить карты исходников для списка лицензий.
+ 
+ Для нативного Electron с профилем Penryn соберите x86-проверку SSE4.1 из `penryn-cpu-check.c`. Из x86 Native Tools Prompt выполните в этой папке:
+ 
+diff --git a/apps/examples/desktop-app/legacy/hub.ts b/apps/examples/desktop-app/legacy/hub.ts
+index ed10c8a..81f67df 100644
+--- a/apps/examples/desktop-app/legacy/hub.ts
++++ b/apps/examples/desktop-app/legacy/hub.ts
+@@ -1,3 +1,4 @@
++import { flushCompileCache } from "node:module";
+ import { setPluginSandboxLauncher } from "@cline/core";
+ import { claimHubDaemonProcess } from "@cline/shared";
+ 
+@@ -9,3 +10,4 @@ setPluginSandboxLauncher({
+ 	env: { ELECTRON_RUN_AS_NODE: "1" },
+ });
+ await import("@cline/core/hub/daemon-entry");
++setTimeout(() => flushCompileCache?.(), 2_000).unref();
+diff --git a/apps/examples/desktop-app/legacy/main.cjs b/apps/examples/desktop-app/legacy/main.cjs
+index fb2b6e8..5723702 100644
+--- a/apps/examples/desktop-app/legacy/main.cjs
++++ b/apps/examples/desktop-app/legacy/main.cjs
+@@ -78,7 +78,7 @@ let login;
+ 
+ function reportFailure(error) {
+ 	if (smokeOutput) {
+-		writeFileSync(smokeOutput, JSON.stringify({ error: error.message }, null, 2));
++		writeFileSync(smokeOutput, JSON.stringify({ error: error.message, timings }, null, 2));
+ 	} else {
+ 		dialog.showErrorBox("Cline Desktop Legacy", error.message);
+ 	}
+@@ -390,6 +390,7 @@ async function startBackend() {
+ 			CLINE_SIDECAR_TRUSTED_ORIGINS: origin,
+ 			CLINE_DESKTOP_WORKSPACE_ROOT: workspace,
+ 			CLINE_NO_AUTO_UPDATE: "1",
++			NODE_COMPILE_CACHE: join(profile, "node-compile-cache"),
+ 			UV_THREADPOOL_SIZE: "2",
+ 		},
+ 	});
+@@ -473,7 +474,7 @@ ipcMain.handle("cline:native", async (event, command, args) => {
+ async function runSmokeTest() {
+ 	return window.webContents.executeJavaScript(`window.clineLegacy.invoke("get_desktop_backend_endpoint").then(endpoint => new Promise((resolve, reject) => {
+ 		const socket = new WebSocket(endpoint);
+-		const timer = setTimeout(() => { socket.close(); reject(Error("Hub smoke test timed out")); }, 60000);
++		const timer = setTimeout(() => { socket.close(); reject(Error("Hub smoke test timed out")); }, 90000);
+ 		const replies = new Map();
+ 		const request = (id, command, args) => socket.send(JSON.stringify({ type: "command", id, command, args }));
+ 		let started = false;
+diff --git a/apps/examples/desktop-app/legacy/package.json b/apps/examples/desktop-app/legacy/package.json
+index f010400..0187f04 100644
+--- a/apps/examples/desktop-app/legacy/package.json
++++ b/apps/examples/desktop-app/legacy/package.json
+@@ -1,6 +1,6 @@
+ {
+ 	"name": "cline-desktop-legacy",
+-	"version": "0.0.51-legacy.10",
++	"version": "0.0.51-legacy.11",
+ 	"private": true,
+ 	"main": "main.cjs"
+ }
+diff --git a/apps/examples/desktop-app/sidecar/hub-startup.test.ts b/apps/examples/desktop-app/sidecar/hub-startup.test.ts
+index 74f3e9b..d5d148e 100644
+--- a/apps/examples/desktop-app/sidecar/hub-startup.test.ts
++++ b/apps/examples/desktop-app/sidecar/hub-startup.test.ts
+@@ -65,7 +65,7 @@ describe("HubStartup", () => {
+ 		await vi.advanceTimersByTimeAsync(1_000);
+ 		expect(startup.status).toEqual({
+ 			state: "failed",
+-			error: "Cline Hub did not respond within 30 seconds.",
++			error: "Cline Hub did not respond within 1 second.",
+ 		});
+ 		expect(onFailure).toHaveBeenCalledWith(
+ 			expect.objectContaining({ message: expect.stringContaining("1000ms") }),
+diff --git a/apps/examples/desktop-app/sidecar/hub-startup.ts b/apps/examples/desktop-app/sidecar/hub-startup.ts
+index c2c2334..ceec909 100644
+--- a/apps/examples/desktop-app/sidecar/hub-startup.ts
++++ b/apps/examples/desktop-app/sidecar/hub-startup.ts
+@@ -46,7 +46,7 @@ export class HubStartup {
+ 				);
+ 				this.setStatus({
+ 					state: "failed",
+-					error: "Cline Hub did not respond within 30 seconds.",
++					error: `Cline Hub did not respond within ${this.timeoutMs / 1000} ${this.timeoutMs === 1_000 ? "second" : "seconds"}.`,
+ 				});
+ 			}
+ 		}, this.timeoutMs);
+diff --git a/apps/examples/desktop-app/sidecar/index.ts b/apps/examples/desktop-app/sidecar/index.ts
+index 6515cd3..ae0f6b7 100644
+--- a/apps/examples/desktop-app/sidecar/index.ts
++++ b/apps/examples/desktop-app/sidecar/index.ts
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import * as nodeModule from "node:module";
+ import { homedir } from "node:os";
+ import { join } from "node:path";
+ import {
+@@ -95,7 +96,9 @@ async function main(desktopCliPath?: string) {
+ 		});
+ 	}
+ 
+-	prewarmWorkspaceMetadata(workspaceRoot);
++	// On a two-core Legacy host the speculative git probes compete with Hub
++	// creation and the renderer. Metadata still loads on demand for a turn.
++	if (!legacyOrigin) prewarmWorkspaceMetadata(workspaceRoot);
+ 
+ 	const setUpLocalHub = async (): Promise<void> => {
+ 		observability.logger.log(
+@@ -122,7 +125,13 @@ async function main(desktopCliPath?: string) {
+ 	};
+ 	ctx.hubStartup = new HubStartup(
+ 		setUpLocalHub,
+-		(status) => broadcastEvent(ctx, "hub_status", status),
++		(status) => {
++			broadcastEvent(ctx, "hub_status", status);
++			if (legacyOrigin && status.state === "ready") {
++				// The native parent may need to kill a stuck backend on exit.
++				setTimeout(() => nodeModule.flushCompileCache?.(), 2_000).unref();
++			}
++		},
+ 		(error) => {
+ 			observability.logger.error?.("Local Hub startup failed", { error });
+ 			captureSdkError(observability.telemetry, {
+@@ -132,6 +141,7 @@ async function main(desktopCliPath?: string) {
+ 				handled: true,
+ 			});
+ 		},
++		legacyOrigin ? 65_000 : undefined,
+ 	);
+ 
+ 	let shuttingDown = false;
+@@ -294,6 +304,7 @@ async function runEntrypoint(): Promise<void> {
+ 			command: process.execPath,
+ 			args: [join(legacyRoot, "hub.mjs")],
+ 			env: { ELECTRON_RUN_AS_NODE: "1" },
++			startupTimeoutMs: 60_000,
+ 		});
+ 		setPluginSandboxLauncher({
+ 			command: process.execPath,
+diff --git a/apps/examples/desktop-app/sidecar/session-data/messages.ts b/apps/examples/desktop-app/sidecar/session-data/messages.ts
+index dc06a43..214ef30 100644
+--- a/apps/examples/desktop-app/sidecar/session-data/messages.ts
++++ b/apps/examples/desktop-app/sidecar/session-data/messages.ts
+@@ -24,8 +24,7 @@ import {
+ } from "./common";
+ 
+ /** The directory the runtime resolved this session's `@` mentions against. */
+-function readMentionBaseDir(sessionId: string): string | undefined {
+-	const manifest = readSessionManifest(sessionId);
++function readMentionBaseDir(manifest: JsonRecord | null): string | undefined {
+ 	const base = manifest?.workspace_root ?? manifest?.cwd;
+ 	return typeof base === "string" && base.trim() ? base : undefined;
+ }
+@@ -317,9 +316,9 @@ type StoredCheckpointEntry = {
+ };
+ 
+ function readCheckpointEntriesByRunCount(
+-	sessionId: string,
++	manifest: JsonRecord | null,
+ ): Map<number, StoredCheckpointEntry> {
+-	const metadata = readSessionManifest(sessionId)?.metadata;
++	const metadata = manifest?.metadata;
+ 	if (!metadata || typeof metadata !== "object") {
+ 		return new Map();
+ 	}
+@@ -382,23 +381,18 @@ export function readSessionMessagesSync(
+ 				: (ctx.liveSessions.get(sessionId)?.messages ?? []);
+ 	const max = Math.max(1, maxMessages);
+ 	const start = Math.max(0, messages.length - max);
+-	const displayMessages = projectSessionMessagesForDisplay(
+-		messages.slice(start),
+-	).map((entry) => ({
+-		message: entry.message,
+-		sourceIndex: start + entry.sourceIndex,
+-	}));
++	const displayMessages = projectSessionMessagesForDisplay(messages.slice(start));
+ 	const baseTs = nowMs() - messages.length;
+ 	const out: JsonRecord[] = [];
+ 	// Remote artifacts belong to the SSH host. Never decorate them with a
+ 	// same-id local session's live transcript or checkpoint metadata.
+-	const checkpointsByRunCount = isRemoteRead
+-		? new Map<number, StoredCheckpointEntry>()
+-		: readCheckpointEntriesByRunCount(sessionId);
++	const manifest =
++		isRemoteRead || messages.length === 0 ? null : readSessionManifest(sessionId);
++	const checkpointsByRunCount = readCheckpointEntriesByRunCount(manifest);
+ 	const pendingToolMessages = new Map<string, [number, string, unknown]>();
+ 	const mentionBaseDir = isRemoteRead
+ 		? remoteMentionBaseDir
+-		: readMentionBaseDir(sessionId);
++		: readMentionBaseDir(manifest);
+ 	let userRunCount = 0;
+ 	for (let idx = 0; idx < start; idx += 1) {
+ 		const rawMessage = messages[idx];
+@@ -416,7 +410,7 @@ export function readSessionMessagesSync(
+ 
+ 	let previousCreatedAt: number | undefined;
+ 	for (const projectedMessage of displayMessages) {
+-		const idx = projectedMessage.sourceIndex;
++		const idx = start + projectedMessage.sourceIndex;
+ 		const rawMessage = projectedMessage.message;
+ 		if (!rawMessage || typeof rawMessage !== "object") {
+ 			continue;
+@@ -615,7 +609,7 @@ export function readSessionMessagesSync(
+ 					id: `${messageIdBase}_tool_use_${blockIdx}`,
+ 					sessionId,
+ 					role: "tool",
+-					content: buildToolPayloadJson(toolName, input, null, false),
++				content: "",
+ 					createdAt: nextPartCreatedAt(),
+ 					meta: {
+ 						toolName,
+@@ -624,7 +618,15 @@ export function readSessionMessagesSync(
+ 					},
+ 				});
+ 				if (toolUseId.trim()) {
++				// If an imported transcript reused an id, keep the superseded row.
++				const previous = pendingToolMessages.get(toolUseId);
++				if (previous) {
++					const [index, previousName, previousInput] = previous;
++					out[index].content = buildToolPayloadJson(previousName, previousInput, null, false);
++				}
+ 					pendingToolMessages.set(toolUseId, [outIndex, toolName, input]);
++			} else {
++				out[outIndex].content = buildToolPayloadJson(toolName, input, null, false);
+ 				}
+ 				continue;
+ 			}
+@@ -767,6 +769,9 @@ export function readSessionMessagesSync(
+ 		}
+ 	}
+ 
++	for (const [outIndex, toolName, input] of pendingToolMessages.values()) {
++		out[outIndex].content = buildToolPayloadJson(toolName, input, null, false);
++	}
+ 	return out;
+ }
+ 
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
+index 2bdab44..bb4fc06 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.test.tsx
+@@ -52,6 +52,41 @@ async function renderMessages(
+ 	});
+ }
+ 
++describe("Legacy transcript pages", () => {
++	it("renders the tail, keeps older rows accessible, and resets on switch", async () => {
++		const messages = Array.from({ length: 80 }, (_, index): ChatMessage => ({
++			id: `row-${index}`,
++			sessionId: "session-1",
++			role: "assistant",
++			content: `Message #${index}.`,
++			createdAt: index + 1,
++		}));
++		vi.stubGlobal("clineLegacy", {});
++		try {
++			await renderMessages(messages);
++			expect(container.textContent).toContain("Message #79.");
++			expect(container.textContent).not.toContain("Message #47.");
++			const older = () => [...container.querySelectorAll("button")].find(
++				(button) => button.textContent === "Show older messages",
++			);
++			for (const oldest of [16, 0]) {
++				const button = older();
++				expect(button).toBeDefined();
++				await act(async () => button?.click());
++				expect(container.textContent).toContain(`Message #${oldest}.`);
++			}
++			expect(older()).toBeUndefined();
++			await renderMessages(messages.map((message) => ({ ...message, sessionId: "session-2" })), {
++				sessionId: "session-2",
++			});
++			expect(container.textContent).toContain("Message #79.");
++			expect(container.textContent).not.toContain("Message #0.");
++		} finally {
++			vi.unstubAllGlobals();
++		}
++	});
++});
++
+ describe("ChatMessages error action", () => {
+ 	it("keeps the recovery action when the error is already in the transcript", async () => {
+ 		const onClick = vi.fn();
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
+index d379b63..0a9d570 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/chat-messages.tsx
+@@ -11,7 +11,15 @@ import {
+ 	MessageScrollerViewport,
+ } from "@cline/ui/components/message-scroller";
+ import { Loader2 } from "lucide-react";
+-import { memo, useCallback, useEffect, useMemo, useState } from "react";
++import {
++	memo,
++	useCallback,
++	useEffect,
++	useLayoutEffect,
++	useMemo,
++	useRef,
++	useState,
++} from "react";
+ import {
+ 	AlertDialog,
+ 	AlertDialogAction,
+@@ -29,6 +37,7 @@ import type {
+ 	ChatMessageImage,
+ 	ChatSessionStatus,
+ } from "@/lib/chat-schema";
++import { isLegacyDesktopAvailable } from "@/lib/desktop-client";
+ import { formatRunError } from "@/lib/run-error";
+ import type { SessionChangeSet } from "@/lib/session-changes";
+ import type { SessionImportTool } from "@/lib/session-import";
+@@ -55,6 +64,8 @@ import { TurnReceipt } from "./messages/turn-receipt";
+ import { WorkBlock } from "./messages/work-block";
+ import { TranscriptOutline } from "./transcript-outline";
+ 
++const LEGACY_TRANSCRIPT_PAGE_SIZE = 32;
++
+ type ChatMessagesProps = {
+ 	sessionId: string | null;
+ 	status: ChatSessionStatus;
+@@ -253,6 +264,50 @@ function ChatMessagesImpl({
+ 			}),
+ 		[messages, collapseTrailingRun],
+ 	);
++	const [transcriptPage, setTranscriptPage] = useState({ sessionId, extra: 0 });
++	const visibleCount =
++		LEGACY_TRANSCRIPT_PAGE_SIZE +
++		(transcriptPage.sessionId === sessionId ? transcriptPage.extra : 0);
++	// Keep already visited rows mounted as new content streams in. Only an
++	// explicit session change resets the initial render budget.
++	const shownStart = useRef<{ sessionId: string | null; index: number } | null>(null);
++	const suggestedStart = isLegacyDesktopAvailable()
++		? Math.max(0, renderItems.length - visibleCount)
++		: 0;
++	const firstVisibleItem =
++		shownStart.current?.sessionId === sessionId
++			? Math.min(shownStart.current.index, suggestedStart)
++			: suggestedStart;
++	const prependAnchor = useRef<{ row: Element; viewport: Element; top: number } | null>(null);
++	useLayoutEffect(() => {
++		// Do not fix the initial budget at zero while history is still empty.
++		shownStart.current = renderItems.length > 0 ? { sessionId, index: firstVisibleItem } : null;
++		const anchor = prependAnchor.current;
++		prependAnchor.current = null;
++		if (anchor?.row.isConnected) {
++			anchor.viewport.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
++		}
++	}, [firstVisibleItem, renderItems.length, sessionId]);
++	const visibleOutlineMessages = useMemo(() => {
++		if (firstVisibleItem === 0) return messages;
++		const visible: ChatMessage[] = [];
++		for (let index = firstVisibleItem; index < renderItems.length; index++) {
++			const item = renderItems[index];
++			if (item.type === "message" && item.message.role === "user") {
++				visible.push(item.message);
++			}
++		}
++		return visible;
++	}, [firstVisibleItem, messages, renderItems]);
++	const showOlderMessages = (button: HTMLButtonElement) => {
++		const container = button.closest('[data-slot="message-scroller-item"]');
++		const viewport = container?.closest('[data-slot="message-scroller-viewport"]');
++		const row = container?.nextElementSibling;
++		if (row && viewport) {
++			prependAnchor.current = { row, viewport, top: row.getBoundingClientRect().top };
++		}
++		setTranscriptPage({ sessionId, extra: renderItems.length - firstVisibleItem });
++	};
+ 	const isRunActive =
+ 		!isHistoryPreview &&
+ 		(status === "starting" || status === "running" || status === "stopping");
+@@ -596,7 +651,18 @@ function ChatMessagesImpl({
+ 										<ImportedSessionNotice tool={importedFromTool} />
+ 									</MessageScrollerItem>
+ 								) : null}
+-								{renderItems.map((item, itemIndex) => {
++								{firstVisibleItem > 0 ? (
++									<MessageScrollerItem messageId="older-transcript">
++										<Button
++											variant="outline"
++											onClick={(event) => showOlderMessages(event.currentTarget)}
++										>
++											{t("Show older messages")}
++										</Button>
++									</MessageScrollerItem>
++								) : null}
++								{renderItems.slice(firstVisibleItem).map((item, visibleIndex) => {
++									const itemIndex = firstVisibleItem + visibleIndex;
+ 									// Working rows — live (`run`) or folded (`work`) — render
+ 									// through one child renderer so a row keeps its exact look
+ 									// and position when the run collapses. Those rows keep
+@@ -669,9 +735,8 @@ function ChatMessagesImpl({
+ 													durationMilliseconds={item.durationMilliseconds}
+ 													key={`work_${item.id}`}
+ 													toolCallCount={item.toolCallCount}
+-												>
+-													{item.items.map(renderWorkingRow)}
+-												</WorkBlock>
++													renderRows={() => item.items.map(renderWorkingRow)}
++												/>
+ 											</MessageScrollerItem>
+ 										);
+ 									}
+@@ -884,7 +949,7 @@ function ChatMessagesImpl({
+ 					</MessageScrollerContent>
+ 				</MessageScrollerViewport>
+ 				<MessageScrollerButton />
+-				<TranscriptOutline messages={messages} />
++				<TranscriptOutline messages={visibleOutlineMessages} />
+ 				{visibleExpandedImage ? (
+ 					<ChatImageLightbox
+ 						image={visibleExpandedImage}
+diff --git a/apps/examples/desktop-app/webview/components/views/chat/messages/work-block.tsx b/apps/examples/desktop-app/webview/components/views/chat/messages/work-block.tsx
+index 4e6446b..97c499d 100644
+--- a/apps/examples/desktop-app/webview/components/views/chat/messages/work-block.tsx
++++ b/apps/examples/desktop-app/webview/components/views/chat/messages/work-block.tsx
+@@ -5,7 +5,7 @@ import {
+ 	WorkActivityContent,
+ 	WorkActivityTrigger,
+ } from "@cline/ui/components/agent-chat";
+-import { memo, type ReactNode } from "react";
++import { memo, type ReactNode, useState } from "react";
+ 
+ /**
+  * Collapsed summary row for a finished run's working rows. Expanding re-shows
+@@ -16,19 +16,20 @@ import { memo, type ReactNode } from "react";
+ export const WorkBlock = memo(function WorkBlock({
+ 	durationMilliseconds,
+ 	toolCallCount,
+-	children,
++	renderRows,
+ }: {
+ 	durationMilliseconds?: number;
+ 	toolCallCount: number;
+-	children: ReactNode;
++	renderRows: () => ReactNode;
+ }) {
++	const [open, setOpen] = useState(false);
+ 	return (
+-		<WorkActivity>
++		<WorkActivity open={open} onOpenChange={setOpen}>
+ 			<WorkActivityTrigger
+ 				durationMilliseconds={durationMilliseconds}
+ 				toolCallCount={toolCallCount}
+ 			/>
+-			<WorkActivityContent>{children}</WorkActivityContent>
++			<WorkActivityContent>{open ? renderRows() : null}</WorkActivityContent>
+ 		</WorkActivity>
+ 	);
+ });
+diff --git a/apps/examples/desktop-app/webview/lib/locales/ru.json b/apps/examples/desktop-app/webview/lib/locales/ru.json
+index fc8828b..39c9564 100644
+--- a/apps/examples/desktop-app/webview/lib/locales/ru.json
++++ b/apps/examples/desktop-app/webview/lib/locales/ru.json
+@@ -227,6 +227,7 @@
+ 	"Thinking...": "Рассуждение…",
+ 	"Switching session...": "Переключение сеанса…",
+ 	"Loading session...": "Загрузка сеанса…",
++	"Show older messages": "Показать более ранние сообщения",
+ 	"Reconnecting chat...": "Восстановление подключения чата…",
+ 	"Chat backend unavailable": "Служба чата недоступна",
+ 	"Connecting chat...": "Подключение чата…",
+diff --git a/sdk/packages/core/src/hooks/subprocess-runner.test.ts b/sdk/packages/core/src/hooks/subprocess-runner.test.ts
+index 3328edc..1549eaa 100644
+--- a/sdk/packages/core/src/hooks/subprocess-runner.test.ts
++++ b/sdk/packages/core/src/hooks/subprocess-runner.test.ts
+@@ -30,6 +30,38 @@ describe("runSubprocessEvent", () => {
+ 		expect(result?.parsedJson).toEqual({ cancel: true });
+ 	});
+ 
++	it("decodes multi-byte UTF-8 characters split across stdout and stderr chunks", async () => {
++		const script = [
++			`const out = Buffer.from('HOOK_CONTROL\\t{"message":"中文🚀"}\\n', "utf8");`,
++			`const err = Buffer.from("stderr:中文🚀\\n", "utf8");`,
++			`const outSplit1 = out.indexOf(0xe4) + 1;`,
++			`const outSplit2 = out.indexOf(0xf0) + 2;`,
++			`const errSplit = err.indexOf(0xf0) + 2;`,
++			`process.stdout.write(out.subarray(0, outSplit1));`,
++			`process.stderr.write(err.subarray(0, errSplit));`,
++			`setTimeout(() => {`,
++			`  process.stdout.write(out.subarray(outSplit1, outSplit2));`,
++			`  setTimeout(() => {`,
++			`    process.stdout.write(out.subarray(outSplit2));`,
++			`    process.stderr.write(err.subarray(errSplit));`,
++			`  }, 20);`,
++			`}, 20);`,
++		].join("\n");
++		const result = await runSubprocessEvent(
++			{},
++			{
++				command: [process.execPath, "-e", script],
++				timeoutMs: 2_000,
++			},
++		);
++		expect(result?.exitCode).toBe(0);
++		expect(result?.stdout).toBe('HOOK_CONTROL\t{"message":"中文🚀"}\n');
++		expect(result?.stdout).not.toContain("\uFFFD");
++		expect(result?.stderr).toBe("stderr:中文🚀\n");
++		expect(result?.stderr).not.toContain("\uFFFD");
++		expect(result?.parsedJson).toEqual({ message: "中文🚀" });
++	});
++
+ 	it("times out a child across its entire lifecycle", async () => {
+ 		const result = await runSubprocessEvent(
+ 			{ payload: "x".repeat(64 * 1024) },
+diff --git a/sdk/packages/core/src/hooks/subprocess-runner.ts b/sdk/packages/core/src/hooks/subprocess-runner.ts
+index 5777b86..4de2455 100644
+--- a/sdk/packages/core/src/hooks/subprocess-runner.ts
++++ b/sdk/packages/core/src/hooks/subprocess-runner.ts
+@@ -1,4 +1,5 @@
+ import { spawn } from "node:child_process";
++import { StringDecoder } from "node:string_decoder";
+ import {
+ 	augmentNodeCommandForDebug,
+ 	withResolvedClineBuildEnv,
+@@ -201,6 +202,8 @@ export async function runSubprocessEvent(
+ 	});
+ 	let stdout = "";
+ 	let stderr = "";
++	const stdoutDecoder = new StringDecoder("utf8");
++	const stderrDecoder = new StringDecoder("utf8");
+ 	let timedOut = false;
+ 	let timeoutId: NodeJS.Timeout | undefined;
+ 
+@@ -209,10 +212,10 @@ export async function runSubprocessEvent(
+ 		throw new Error("runSubprocessEvent failed to create stdout/stderr pipes");
+ 	}
+ 	child.stdout?.on("data", (chunk: Buffer | string) => {
+-		stdout += chunk.toString();
++		stdout += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk);
+ 	});
+ 	child.stderr?.on("data", (chunk: Buffer | string) => {
+-		stderr += chunk.toString();
++		stderr += typeof chunk === "string" ? chunk : stderrDecoder.write(chunk);
+ 	});
+ 
+ 	// Install all lifecycle listeners before yielding. Fast commands can close
+@@ -246,6 +249,8 @@ export async function runSubprocessEvent(
+ 			}
+ 			done = true;
+ 			clearTimers();
++			stdout += stdoutDecoder.end();
++			stderr += stderrDecoder.end();
+ 			const { parsedJson, parseError } = parseStdout(stdout);
+ 			resolve({
+ 				exitCode,
+diff --git a/sdk/packages/core/src/hub/daemon/index.ts b/sdk/packages/core/src/hub/daemon/index.ts
+index 20e6d90..8b5f7f4 100644
+--- a/sdk/packages/core/src/hub/daemon/index.ts
++++ b/sdk/packages/core/src/hub/daemon/index.ts
+@@ -427,6 +427,8 @@ export interface HubDaemonLauncher {
+ 	args?: string[];
+ 	/** Child-only runtime settings, for example Electron's Node mode. */
+ 	env?: NodeJS.ProcessEnv;
++	/** Grace period after spawning on slower embedded hosts. */
++	startupTimeoutMs?: number;
+ }
+ 
+ let configuredHubDaemonLauncher: HubDaemonLauncher | undefined;
+@@ -439,6 +441,7 @@ export function setHubDaemonLauncher(launcher?: HubDaemonLauncher): void {
+ 				command,
+ 				args: launcher?.args ? [...launcher.args] : undefined,
+ 				env: launcher?.env ? { ...launcher.env } : undefined,
++				startupTimeoutMs: launcher?.startupTimeoutMs,
+ 			}
+ 		: undefined;
+ }
+@@ -766,7 +769,8 @@ async function ensureDetachedHubServerLocked(
+ 		...spawnEndpoint,
+ 		manageConnectors: endpointOverrides.manageConnectors,
+ 	});
+-	const deadline = Date.now() + HUB_STARTUP_TIMEOUT_MS;
++	const startupTimeoutMs = configuredHubDaemonLauncher?.startupTimeoutMs ?? HUB_STARTUP_TIMEOUT_MS;
++	const deadline = Date.now() + startupTimeoutMs;
+ 	while (Date.now() < deadline) {
+ 		const nextDiscovery = await readHubDiscovery(owner.discoveryPath);
+ 		if (nextDiscovery?.url && nextDiscovery.authToken) {
+@@ -824,7 +828,7 @@ async function ensureDetachedHubServerLocked(
+ 		await new Promise((resolve) => setTimeout(resolve, HUB_STARTUP_POLL_MS));
+ 	}
+ 	throw new Error(
+-		`Timed out after ${HUB_STARTUP_TIMEOUT_MS}ms waiting for detached hub startup.`,
++		`Timed out after ${startupTimeoutMs}ms waiting for detached hub startup.`,
+ 	);
+ }
+ 
+diff --git a/sdk/packages/core/src/services/workspace/file-indexer.test.ts b/sdk/packages/core/src/services/workspace/file-indexer.test.ts
+index 685cae0..d8bc1bc 100644
+--- a/sdk/packages/core/src/services/workspace/file-indexer.test.ts
++++ b/sdk/packages/core/src/services/workspace/file-indexer.test.ts
+@@ -2,7 +2,11 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+ import os from "node:os";
+ import path from "node:path";
+ import { describe, expect, it, vi } from "vitest";
+-import { getFileIndex, prewarmFileIndex } from "./file-indexer";
++import {
++	getFileIndex,
++	parseRgNullFileList,
++	prewarmFileIndex,
++} from "./file-indexer";
+ 
+ vi.mock("node:worker_threads", async () => {
+ 	const actual = await vi.importActual<typeof import("node:worker_threads")>(
+@@ -174,3 +178,28 @@ describe("file indexer", () => {
+ 		}
+ 	});
+ });
++
++describe("parseRgNullFileList", () => {
++	it("preserves embedded newlines, leading/trailing spaces, and omits empty entries from trailing NUL", () => {
++		const output =
++			"dir/line1\nline2.txt\0 leading.txt\0trailing.txt \0";
++		const files = parseRgNullFileList(output, "linux");
++
++		expect([...files]).toEqual([
++			"dir/line1\nline2.txt",
++			" leading.txt",
++			"trailing.txt ",
++		]);
++		expect(files.has("")).toBe(false);
++	});
++
++	it("preserves literal backslashes on POSIX platforms", () => {
++		const files = parseRgNullFileList("dir/a\\b.txt\0", "linux");
++		expect([...files]).toEqual(["dir/a\\b.txt"]);
++	});
++
++	it("normalizes backslashes to forward slashes on win32", () => {
++		const files = parseRgNullFileList("dir\\sub\\file.ts\0", "win32");
++		expect([...files]).toEqual(["dir/sub/file.ts"]);
++	});
++});
+diff --git a/sdk/packages/core/src/services/workspace/file-indexer.ts b/sdk/packages/core/src/services/workspace/file-indexer.ts
+index bd5ba5a..b047fc3 100644
+--- a/sdk/packages/core/src/services/workspace/file-indexer.ts
++++ b/sdk/packages/core/src/services/workspace/file-indexer.ts
+@@ -79,26 +79,46 @@ function pruneStaleCacheEntries(now: number): void {
+ 	}
+ }
+ 
++export function parseRgNullFileList(
++	output: string,
++	platform: NodeJS.Platform = process.platform,
++): Set<string> {
++	const files = new Set<string>();
++	for (const entry of output.split("\0")) {
++		if (entry.length === 0) {
++			continue;
++		}
++		files.add(platform === "win32" ? entry.replace(/\\/g, "/") : entry);
++	}
++	return files;
++}
++
+ async function listFilesWithRg(cwd: string): Promise<Set<string>> {
+ 	const output = await new Promise<string>((resolve, reject) => {
+-		const child = spawn("rg", ["--files", "--hidden", "-g", "!.git"], {
++		const child = spawn("rg", ["--files", "--hidden", "--null", "-g", "!.git"], {
+ 			cwd,
+ 			stdio: ["ignore", "pipe", "pipe"],
+ 			// Prevent a console window from flashing on Windows.
+ 			windowsHide: true,
+ 		});
+ 
+-		let stdout = "";
+-		let stderr = "";
++		const stdoutChunks: Buffer[] = [];
++		const stderrChunks: Buffer[] = [];
+ 
+ 		child.stdout.on("data", (chunk: Buffer | string) => {
+-			stdout += chunk.toString();
++			stdoutChunks.push(
++				typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk,
++			);
+ 		});
+ 		child.stderr.on("data", (chunk: Buffer | string) => {
+-			stderr += chunk.toString();
++			stderrChunks.push(
++				typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk,
++			);
+ 		});
+ 		child.on("error", reject);
+ 		child.on("close", (code: number | null) => {
++			const stdout = Buffer.concat(stdoutChunks).toString("utf8");
++			const stderr = Buffer.concat(stderrChunks).toString("utf8");
+ 			if (code === 0) {
+ 				resolve(stdout);
+ 				return;
+@@ -107,13 +127,7 @@ async function listFilesWithRg(cwd: string): Promise<Set<string>> {
+ 		});
+ 	});
+ 
+-	const files = output
+-		.split(/\r?\n/)
+-		.map((line) => line.trim())
+-		.filter((line) => line.length > 0)
+-		.map((line) => line.replace(/\\/g, "/"));
+-
+-	return new Set(files);
++	return parseRgNullFileList(output);
+ }
+ 
+ async function walkDir(
